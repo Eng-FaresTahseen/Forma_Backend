@@ -49,7 +49,8 @@ public class User {
 
     public User() {}
 
-    public User(String name, String passwordHash, String email) {
+    public User(String publicId, String name, String passwordHash, String email) {
+        this.publicId = publicId;
         this.name = name;
         this.passwordHash = passwordHash;
         this.email = email;
