@@ -1,5 +1,6 @@
 package com.ft.forma.service;
 
+import com.ft.forma.dto.AuthResponse;
 import com.ft.forma.dto.SignupRequest;
 import com.ft.forma.entity.identity.User;
 import com.ft.forma.repository.UserRepository;
@@ -14,20 +15,26 @@ public class AuthService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final JwtService jwtService;
+
     private final SecureRandom secureRandom = new SecureRandom();
 
     public AuthService(
             UserRepository userRepository,
-            PasswordEncoder passwordEncoder
+            PasswordEncoder passwordEncoder,
+            JwtService jwtService
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.jwtService = jwtService;
     }
 
-    public User register(SignupRequest request) {
+    public AuthResponse register(SignupRequest request) {
 
         if (userRepository.existsByEmail(request.getEmail())) {
-            throw new IllegalArgumentException("Email already registered");
+            throw new IllegalArgumentException(
+                    "Email already registered"
+            );
         }
 
         String passwordHash =
@@ -42,7 +49,18 @@ public class AuthService {
                 request.getEmail()
         );
 
-        return userRepository.save(user);
+        User savedUser = userRepository.save(user);
+
+        String token = jwtService.generateToken(
+                savedUser.getId().toString()
+        );
+
+        return new AuthResponse(
+                token,
+                "Bearer",
+                jwtService.getExpirationSeconds(),
+                savedUser.getPublicId()
+        );
     }
 
     private String generatePublicId() {

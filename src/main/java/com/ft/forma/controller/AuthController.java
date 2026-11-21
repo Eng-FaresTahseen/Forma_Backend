@@ -1,5 +1,6 @@
 package com.ft.forma.controller;
 
+import com.ft.forma.dto.AuthResponse;
 import com.ft.forma.dto.SignupRequest;
 import com.ft.forma.service.AuthService;
 
@@ -20,13 +21,13 @@ public class AuthController {
     }
 
     @PostMapping("/signup")
-    public ResponseEntity<String> signup(
+    public ResponseEntity<AuthResponse> signup(
             @Valid @RequestBody SignupRequest request
     ) {
-        authService.register(request);
+        AuthResponse response = authService.register(request);
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)
-                .body("Account created successfully");
+                .body(response);
     }
 }

@@ -56,6 +56,14 @@ public class User {
         this.email = email;
     }
 
+    public UUID getId() {
+        return id;
+    }
+
+    public String getPublicId() {
+        return publicId;
+    }
+
     @PrePersist
     protected void onCreate() {
         createdAt = Instant.now();
