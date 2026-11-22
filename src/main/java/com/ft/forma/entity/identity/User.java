@@ -64,6 +64,10 @@ public class User {
         return publicId;
     }
 
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
     @PrePersist
     protected void onCreate() {
         createdAt = Instant.now();

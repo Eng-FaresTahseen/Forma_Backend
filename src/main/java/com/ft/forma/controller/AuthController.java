@@ -1,7 +1,6 @@
 package com.ft.forma.controller;
 
-import com.ft.forma.dto.AuthResponse;
-import com.ft.forma.dto.SignupRequest;
+import com.ft.forma.dto.*;
 import com.ft.forma.service.AuthService;
 
 import jakarta.validation.Valid;
@@ -24,10 +23,23 @@ public class AuthController {
     public ResponseEntity<AuthResponse> signup(
             @Valid @RequestBody SignupRequest request
     ) {
-        AuthResponse response = authService.register(request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(authService.register(request));
+    }
 
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(response);
+    @PostMapping("/login")
+    public ResponseEntity<AuthResponse> login(
+            @Valid @RequestBody LoginRequest request
+    ) {
+        return ResponseEntity.ok(authService.login(request));
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<AuthResponse> refresh(
+            @Valid @RequestBody RefreshTokenRequest request
+    ) {
+        return ResponseEntity.ok(
+                authService.refresh(request.getRefreshToken())
+        );
     }
 }
