@@ -54,6 +54,7 @@ public class SecurityConfig {
                                 HttpMethod.POST,
                                 "/api/auth/signup",
                                 "/api/auth/login",
+                                "/api/auth/logout",
                                 "/api/auth/refresh"
                         ).permitAll()
 

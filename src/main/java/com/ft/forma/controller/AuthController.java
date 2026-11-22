@@ -42,4 +42,12 @@ public class AuthController {
                 authService.refresh(request.getRefreshToken())
         );
     }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(
+            @Valid @RequestBody LogoutRequest request
+    ) {
+        authService.logout(request.getRefreshToken());
+        return ResponseEntity.noContent().build();
+    }
 }

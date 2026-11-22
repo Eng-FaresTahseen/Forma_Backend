@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Optional;
 
 @Service
 public class AuthService {
@@ -129,6 +130,18 @@ public class AuthService {
         oldToken.revoke();
 
         return issueTokens(user);
+    }
+
+    // LOGOUT
+
+    @Transactional
+    public void logout(String rawToken) {
+
+        String tokenHash = hashToken(rawToken);
+
+        refreshTokenRepository.findByTokenHash(tokenHash)
+                .filter(token -> !token.isRevoked())
+                .ifPresent(RefreshToken::revoke);
     }
 
     // ISSUE BOTH TOKENS
