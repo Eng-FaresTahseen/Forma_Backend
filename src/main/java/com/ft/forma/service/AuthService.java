@@ -3,8 +3,8 @@ package com.ft.forma.service;
 import com.ft.forma.dto.*;
 import com.ft.forma.entity.identity.User;
 import com.ft.forma.entity.identity.RefreshToken;
-import com.ft.forma.repository.UserRepository;
-import com.ft.forma.repository.RefreshTokenRepository;
+import com.ft.forma.repository.identity.UserRepository;
+import com.ft.forma.repository.identity.RefreshTokenRepository;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -19,7 +19,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
-import java.util.Optional;
 
 @Service
 public class AuthService {

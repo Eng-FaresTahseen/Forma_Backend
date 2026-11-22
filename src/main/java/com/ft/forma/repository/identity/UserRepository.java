@@ -1,4 +1,4 @@
-package com.ft.forma.repository;
+package com.ft.forma.repository.identity;
 
 import com.ft.forma.entity.identity.User;
 import org.springframework.data.jpa.repository.JpaRepository;

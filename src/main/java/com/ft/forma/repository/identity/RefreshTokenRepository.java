@@ -1,4 +1,4 @@
-package com.ft.forma.repository;
+package com.ft.forma.repository.identity;
 
 import com.ft.forma.entity.identity.RefreshToken;
 
@@ -11,4 +11,5 @@ public interface RefreshTokenRepository
         extends JpaRepository<RefreshToken, UUID> {
 
     Optional<RefreshToken> findByTokenHash(String tokenHash);
+
 }

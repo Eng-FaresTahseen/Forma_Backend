@@ -3,6 +3,8 @@ package com.ft.forma.entity.workout;
 import com.ft.forma.entity.identity.User;
 
 import jakarta.persistence.*;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 
@@ -11,18 +13,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(
-        name = "workout_logs",
-        uniqueConstraints = @UniqueConstraint(
-                name = "uk_workout_log_set",
-                columnNames = {
-                        "user_id",
-                        "session_id",
-                        "exercise_order",
-                        "set_number"
-                }
-        )
-)
+@Table(name = "workout_logs")
 public class WorkoutLog {
 
     @Id
@@ -33,35 +24,36 @@ public class WorkoutLog {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    // Groups all sets belonging to one workout session
-    @Column(name = "session_id", nullable = false)
-    private UUID sessionId;
-
+    @NotBlank
     @Column(nullable = false)
     private String workoutName;
 
+    @NotBlank
     @Column(nullable = false)
     private String workoutDayName;
 
+    @NotBlank
     @Column(nullable = false)
     private String exerciseName;
 
     @Positive
-    @Column(name = "exercise_order", nullable = false)
+    @Column(nullable = false)
     private int exerciseOrder;
 
     @Positive
-    @Column(name = "set_number", nullable = false)
+    @Column(nullable = false)
     private int setNumber;
 
     @Positive
     @Column(nullable = false)
     private int reps;
 
+    @NotNull
     @PositiveOrZero
     @Column(precision = 8, scale = 2, nullable = false)
     private BigDecimal weightKg;
 
+    @NotNull
     @Column(nullable = false, updatable = false)
     private Instant performedAt;
 
@@ -69,7 +61,6 @@ public class WorkoutLog {
 
     public WorkoutLog(
             User user,
-            UUID sessionId,
             String workoutName,
             String workoutDayName,
             String exerciseName,
@@ -80,7 +71,6 @@ public class WorkoutLog {
             Instant performedAt
     ) {
         this.user = user;
-        this.sessionId = sessionId;
         this.workoutName = workoutName;
         this.workoutDayName = workoutDayName;
         this.exerciseName = exerciseName;
@@ -95,8 +85,8 @@ public class WorkoutLog {
         return id;
     }
 
-    public UUID getSessionId() {
-        return sessionId;
+    public User getUser() {
+        return user;
     }
 
     public String getWorkoutName() {
@@ -109,6 +99,10 @@ public class WorkoutLog {
 
     public String getExerciseName() {
         return exerciseName;
+    }
+
+    public int getExerciseOrder() {
+        return exerciseOrder;
     }
 
     public int getSetNumber() {
