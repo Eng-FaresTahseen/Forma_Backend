@@ -52,11 +52,14 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 HttpMethod.POST,
-                                "/",
                                 "/api/auth/signup",
                                 "/api/auth/login",
                                 "/api/auth/logout",
                                 "/api/auth/refresh"
+                        ).permitAll()
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/"
                         ).permitAll()
 
                         .anyRequest().authenticated()
