@@ -34,5 +34,57 @@ public class NutritionGoal {
     @Positive
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal waterMl;
+    
+    protected NutritionGoal() {}
+    
+    public NutritionGoal(
+            User user,
+            BigDecimal fatGrams,
+            BigDecimal carbsGrams,
+            BigDecimal proteinGrams,
+            BigDecimal waterMl
+    ) {
+        this.user = user;
+        this.fatGrams = fatGrams;
+        this.carbsGrams = carbsGrams;
+        this.proteinGrams = proteinGrams;
+        this.waterMl = waterMl;
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public User getUser() {
+        return user;
+    }
+
+    public BigDecimal getFatGrams() {
+        return fatGrams;
+    }
+
+    public BigDecimal getCarbsGrams() {
+        return carbsGrams;
+    }
+
+    public BigDecimal getProteinGrams() {
+        return proteinGrams;
+    }
+
+    public BigDecimal getWaterMl() {
+        return waterMl;
+    }
+
+    public void update(
+            BigDecimal fatGrams,
+            BigDecimal carbsGrams,
+            BigDecimal proteinGrams,
+            BigDecimal waterMl
+    ) {
+        this.fatGrams = fatGrams;
+        this.carbsGrams = carbsGrams;
+        this.proteinGrams = proteinGrams;
+        this.waterMl = waterMl;
+    }
 
 }

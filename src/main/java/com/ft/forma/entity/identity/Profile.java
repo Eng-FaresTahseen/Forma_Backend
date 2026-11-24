@@ -58,5 +58,88 @@ public class Profile {
     @Column(nullable = false)
     private EquipmentEnum equipment;
 
+    protected Profile() {}
+
+    public Profile(
+            User user,
+            GoalEnum goal,
+            LocalDate birthDate,
+            GenderEnum gender,
+            double weight,
+            double height,
+            int daysPerWeek,
+            ExperienceEnum experience,
+            EquipmentEnum equipment
+    ) {
+        this.user = user;
+        this.goal = goal;
+        this.birthDate = birthDate;
+        this.gender = gender;
+        this.weight = weight;
+        this.height = height;
+        this.daysPerWeek = daysPerWeek;
+        this.experience = experience;
+        this.equipment = equipment;
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public User getUser() {
+        return user;
+    }
+
+    public GoalEnum getGoal() {
+        return goal;
+    }
+
+    public LocalDate getBirthDate() {
+        return birthDate;
+    }
+
+    public GenderEnum getGender() {
+        return gender;
+    }
+
+    public double getWeight() {
+        return weight;
+    }
+
+    public double getHeight() {
+        return height;
+    }
+
+    public int getDaysPerWeek() {
+        return daysPerWeek;
+    }
+
+    public ExperienceEnum getExperience() {
+        return experience;
+    }
+
+    public EquipmentEnum getEquipment() {
+        return equipment;
+    }
+
+    public void update(
+            GoalEnum goal,
+            LocalDate birthDate,
+            GenderEnum gender,
+            double weight,
+            double height,
+            int daysPerWeek,
+            ExperienceEnum experience,
+            EquipmentEnum equipment
+    ) {
+        this.goal = goal;
+        this.birthDate = birthDate;
+        this.gender = gender;
+        this.weight = weight;
+        this.height = height;
+        this.daysPerWeek = daysPerWeek;
+        this.experience = experience;
+        this.equipment = equipment;
+    }
 
 }

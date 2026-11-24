@@ -102,4 +102,18 @@ public class NutritionLog {
     public void addWater(BigDecimal water) {
         this.waterMl = this.waterMl.add(water);
     }
+
+    public void setNutrition(
+            BigDecimal fat,
+            BigDecimal carbs,
+            BigDecimal protein
+    ) {
+        this.fatGrams = fat;
+        this.carbsGrams = carbs;
+        this.proteinGrams = protein;
+    }
+
+    public void setWater(BigDecimal water) {
+        this.waterMl = water;
+    }
 }
