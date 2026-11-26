@@ -14,4 +14,4 @@ public interface NutritionGoalRepository
 
     boolean existsByUser_Id(UUID userId);
 
-}
+}

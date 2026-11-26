@@ -13,4 +13,4 @@ public interface ProfileRepository extends JpaRepository<Profile, UUID> {
 
     boolean existsByUser_Id(UUID userId);
 
-}
+}

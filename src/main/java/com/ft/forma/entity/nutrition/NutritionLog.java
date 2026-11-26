@@ -99,7 +99,14 @@ public class NutritionLog {
         this.proteinGrams = this.proteinGrams.add(protein);
     }
 
+    /** Reset the day's macros to 0 (water is kept). */
+    public void resetMacros() {
+        this.fatGrams = BigDecimal.ZERO;
+        this.carbsGrams = BigDecimal.ZERO;
+        this.proteinGrams = BigDecimal.ZERO;
+    }
+
     public void addWater(BigDecimal water) {
         this.waterMl = this.waterMl.add(water);
     }
-}
+}

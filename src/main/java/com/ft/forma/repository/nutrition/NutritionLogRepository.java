@@ -19,4 +19,10 @@ public interface NutritionLogRepository
 
     List<NutritionLog> findAllByUser_IdOrderByLogDateDesc(UUID userId);
 
+    List<NutritionLog> findAllByUser_IdAndLogDateBetween(
+            UUID userId,
+            LocalDate from,
+            LocalDate to
+    );
+
 }

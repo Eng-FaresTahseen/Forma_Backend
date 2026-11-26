@@ -25,6 +25,10 @@ public class WorkoutPlan {
 
     private String description;
 
+    /**
+     * Inverse side only. Services read and write days through the repositories,
+     * never through this collection, so a deleted day can never be re-saved by cascade.
+     */
     @OneToMany(
             mappedBy = "workoutPlan",
             cascade = CascadeType.ALL,

@@ -68,6 +68,18 @@ public class User {
         return passwordHash;
     }
 
+    public String getName() {
+        return name;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
     @PrePersist
     protected void onCreate() {
         createdAt = Instant.now();

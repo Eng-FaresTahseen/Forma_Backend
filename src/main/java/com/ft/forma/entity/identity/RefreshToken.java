@@ -68,4 +68,4 @@ public class RefreshToken {
     public Instant getRevokedAt() {
         return revokedAt;
     }
-}
+}

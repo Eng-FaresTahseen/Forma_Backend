@@ -1,6 +1,7 @@
 package com.ft.forma.controller;
 
 import com.ft.forma.dto.*;
+import com.ft.forma.security.CurrentUser;
 import com.ft.forma.service.AuthService;
 
 import jakarta.validation.Valid;
@@ -49,5 +50,10 @@ public class AuthController {
     ) {
         authService.logout(request.getRefreshToken());
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/me")
+    public ResponseEntity<UserDto> me() {
+        return ResponseEntity.ok(authService.me(CurrentUser.id()));
     }
 }

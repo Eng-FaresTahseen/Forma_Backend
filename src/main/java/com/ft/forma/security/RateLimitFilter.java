@@ -1,0 +1,110 @@
+package com.ft.forma.security;
+
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+import org.springframework.http.MediaType;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Small in-memory limiter for the endpoints that can be abused: login, signup,
+ * refresh, joining a crew and the (paid) AI coach. Fixed window per client.
+ *
+ * It is per server instance. With several instances behind a load balancer,
+ * move the counters to a shared store (for example Redis).
+ */
+public class RateLimitFilter extends OncePerRequestFilter {
+
+    private record Rule(String path, int max, long windowMs, boolean perUser) {}
+
+    private static final Map<String, Rule> RULES = Map.of(
+            "/api/auth/login", new Rule("/api/auth/login", 10, 60_000, false),
+            "/api/auth/signup", new Rule("/api/auth/signup", 10, 60_000, false),
+            "/api/auth/refresh", new Rule("/api/auth/refresh", 30, 60_000, false),
+            "/api/groups/join", new Rule("/api/groups/join", 10, 60_000, true),
+            "/api/coach/chat", new Rule("/api/coach/chat", 20, 60_000, true)
+    );
+
+    private static final int CLEANUP_THRESHOLD = 10_000;
+
+    private static final class Window {
+        long start;
+        int count;
+    }
+
+    private final Map<String, Window> windows = new ConcurrentHashMap<>();
+
+    @Override
+    protected void doFilterInternal(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            FilterChain chain
+    ) throws ServletException, IOException {
+
+        Rule rule = "POST".equals(request.getMethod()) ? RULES.get(request.getRequestURI()) : null;
+        if (rule == null) {
+            chain.doFilter(request, response);
+            return;
+        }
+
+        String who = null;
+        if (rule.perUser()) {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            if (auth != null && auth.getPrincipal() instanceof String s) who = "u:" + s;
+        }
+        if (who == null) who = "ip:" + clientIp(request);
+
+        long now = System.currentTimeMillis();
+        boolean allowed;
+        long retryAfterSeconds = 1;
+
+        if (windows.size() > CLEANUP_THRESHOLD) {
+            windows.values().removeIf(w -> now - w.start > 60_000);
+        }
+
+        Window w = windows.computeIfAbsent(rule.path() + "|" + who, k -> new Window());
+        synchronized (w) {
+            if (now - w.start >= rule.windowMs()) {
+                w.start = now;
+                w.count = 0;
+            }
+            w.count++;
+            allowed = w.count <= rule.max();
+            retryAfterSeconds = Math.max(1, (rule.windowMs() - (now - w.start)) / 1000);
+        }
+
+        if (!allowed) {
+            response.setStatus(429);
+            response.setHeader("Retry-After", String.valueOf(retryAfterSeconds));
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+            response.getWriter().write(
+                    "{\"status\":429,\"error\":\"TOO_MANY_REQUESTS\","
+                            + "\"message\":\"Too many attempts. Please wait a moment.\"}");
+            return;
+        }
+        chain.doFilter(request, response);
+    }
+
+    /**
+     * Behind a proxy the real client is the LAST address the proxy appended to
+     * X-Forwarded-For (earlier entries can be written by the client itself).
+     */
+    private static String clientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            String[] parts = forwarded.split(",");
+            return parts[parts.length - 1].trim();
+        }
+        return request.getRemoteAddr();
+    }
+}

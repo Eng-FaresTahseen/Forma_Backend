@@ -14,4 +14,4 @@ public interface WorkoutPlanRepository
 
     boolean existsByUser_Id(UUID userId);
 
-}
+}

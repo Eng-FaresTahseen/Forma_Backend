@@ -19,6 +19,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Locale;
+import java.util.UUID;
 
 @Service
 public class AuthService {
@@ -53,7 +55,9 @@ public class AuthService {
     @Transactional
     public AuthResponse register(SignupRequest request) {
 
-        if (userRepository.existsByEmail(request.getEmail())) {
+        String email = normalizeEmail(request.getEmail());
+
+        if (userRepository.existsByEmailIgnoreCase(email)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Email already registered"
@@ -65,14 +69,14 @@ public class AuthService {
 
         User user = new User(
                 generatePublicId(),
-                request.getName(),
+                request.getName().trim(),
                 passwordHash,
-                request.getEmail()
+                email
         );
 
         User savedUser = userRepository.save(user);
 
-        return issueTokens(savedUser);
+        return issueTokens(savedUser, true);
     }
 
     // LOGIN
@@ -80,12 +84,14 @@ public class AuthService {
     @Transactional
     public AuthResponse login(LoginRequest request) {
 
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = userRepository
+                .findByEmailIgnoreCase(normalizeEmail(request.getEmail()))
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.UNAUTHORIZED,
                         "Invalid credentials"
                 ));
 
+        // passwordHash is nullable (accounts without a password cannot log in with one)
         if (user.getPasswordHash() == null ||
                 !passwordEncoder.matches(
                         request.getPassword(),
@@ -98,12 +104,18 @@ public class AuthService {
             );
         }
 
-        return issueTokens(user);
+        return issueTokens(user, true);
     }
 
     // REFRESH
 
-    @Transactional
+    /**
+     * Rotation: the presented token is revoked and a new pair is issued.
+     * A token that was already revoked coming back means it was stolen (or
+     * replayed), so every refresh token of that user is revoked. The
+     * revocation must survive the 401 we throw, hence noRollbackFor.
+     */
+    @Transactional(noRollbackFor = ResponseStatusException.class)
     public AuthResponse refresh(String rawToken) {
 
         String hash = hashToken(rawToken);
@@ -115,9 +127,18 @@ public class AuthService {
                                 "Invalid refresh token"
                         ));
 
-        if (oldToken.isRevoked() ||
-                !oldToken.getExpiresAt().isAfter(Instant.now())) {
+        if (oldToken.isRevoked()) {
+            refreshTokenRepository
+                    .findAllByUser_IdAndRevokedAtIsNull(oldToken.getUser().getId())
+                    .forEach(RefreshToken::revoke);
 
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Refresh token expired or revoked"
+            );
+        }
+
+        if (!oldToken.getExpiresAt().isAfter(Instant.now())) {
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
                     "Refresh token expired or revoked"
@@ -128,7 +149,7 @@ public class AuthService {
 
         oldToken.revoke();
 
-        return issueTokens(user);
+        return issueTokens(user, false);
     }
 
     // LOGOUT
@@ -143,15 +164,28 @@ public class AuthService {
                 .ifPresent(RefreshToken::revoke);
     }
 
+    // CURRENT USER
+
+    @Transactional(readOnly = true)
+    public UserDto me(UUID userId) {
+        return userRepository.findById(userId)
+                .map(UserDto::from)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED,
+                        "Please log in again."
+                ));
+    }
+
     // ISSUE BOTH TOKENS
 
-    private AuthResponse issueTokens(User user) {
+    private AuthResponse issueTokens(User user, boolean includeUser) {
 
         String accessToken =
                 jwtService.generateToken(user.getId().toString());
 
         String refreshToken = generateRefreshToken();
 
+        // Only SHA-256(refreshToken) is stored, never the token itself.
         String refreshHash = hashToken(refreshToken);
 
         RefreshToken entity = new RefreshToken(
@@ -163,13 +197,17 @@ public class AuthService {
         refreshTokenRepository.save(entity);
 
         return new AuthResponse(
+                includeUser ? UserDto.from(user) : null,
                 accessToken,
                 refreshToken,
                 "Bearer",
                 ACCESS_DURATION.toSeconds(),
-                REFRESH_DURATION.toSeconds(),
-                user.getPublicId()
+                REFRESH_DURATION.toSeconds()
         );
+    }
+
+    private static String normalizeEmail(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 
     // GENERATE REFRESH TOKEN

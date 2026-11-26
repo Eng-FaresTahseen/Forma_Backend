@@ -10,6 +10,7 @@ import jakarta.validation.constraints.PositiveOrZero;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @Entity
@@ -57,6 +58,18 @@ public class WorkoutLog {
     @Column(nullable = false, updatable = false)
     private Instant performedAt;
 
+    /** All rows of one finished session share this id (null on rows saved before it existed). */
+    @Column(name = "session_id")
+    private UUID sessionId;
+
+    /** Length of the whole session. Repeated on every row of the session. */
+    @Column(name = "session_duration_seconds")
+    private Integer sessionDurationSeconds;
+
+    /** The user's own calendar day (sent by the app), so no time zone guessing later. */
+    @Column(name = "log_date")
+    private LocalDate logDate;
+
     protected WorkoutLog() {}
 
     public WorkoutLog(
@@ -79,6 +92,24 @@ public class WorkoutLog {
         this.reps = reps;
         this.weightKg = weightKg;
         this.performedAt = performedAt;
+    }
+
+    public void markSession(UUID sessionId, Integer durationSeconds, LocalDate logDate) {
+        this.sessionId = sessionId;
+        this.sessionDurationSeconds = durationSeconds;
+        this.logDate = logDate;
+    }
+
+    public UUID getSessionId() {
+        return sessionId;
+    }
+
+    public Integer getSessionDurationSeconds() {
+        return sessionDurationSeconds;
+    }
+
+    public LocalDate getLogDate() {
+        return logDate;
     }
 
     public UUID getId() {
@@ -120,4 +151,4 @@ public class WorkoutLog {
     public Instant getPerformedAt() {
         return performedAt;
     }
-}
+}

@@ -1,13 +1,18 @@
 package com.ft.forma.entity.workout;
 
 import jakarta.persistence.*;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Positive;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * dayNumber: 0 = Saturday, 1 = Sunday, 2 = Monday ... 6 = Friday.
+ * A weekday with no exercises has no row.
+ */
 @Entity
 @Table(
         name = "workout_days",
@@ -30,7 +35,8 @@ public class WorkoutDay {
     @Column(nullable = false)
     private String name;
 
-    @Positive
+    @Min(0)
+    @Max(6)
     @Column(name = "day_number", nullable = false)
     private int dayNumber;
 
@@ -49,6 +55,12 @@ public class WorkoutDay {
         this.dayNumber = dayNumber;
     }
 
+    public WorkoutDay(WorkoutPlan plan, String name, int dayNumber) {
+        this.workoutPlan = plan;
+        this.name = name;
+        this.dayNumber = dayNumber;
+    }
+
     void setWorkoutPlan(WorkoutPlan workoutPlan) {
         this.workoutPlan = workoutPlan;
     }
@@ -62,8 +74,16 @@ public class WorkoutDay {
         return id;
     }
 
+    public WorkoutPlan getWorkoutPlan() {
+        return workoutPlan;
+    }
+
     public String getName() {
         return name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
     }
 
     public int getDayNumber() {

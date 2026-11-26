@@ -53,6 +53,11 @@ public class WorkoutSet {
         this.workoutExercise = workoutExercise;
     }
 
+    void update(int reps, BigDecimal weightKg) {
+        this.reps = reps;
+        this.weightKg = weightKg;
+    }
+
     public UUID getId() {
         return id;
     }

@@ -2,33 +2,117 @@ package com.ft.forma.exception;
 
 import com.ft.forma.dto.ErrorResponse;
 
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Every non-2xx answer has the shape {"message": "...", "errors": {"field": "..."}}.
+ * The app shows "message" as-is, so messages are written for people.
+ *
+ * Remember how the app treats them: a 4xx (except 401/429) means "never accepted,
+ * drop that queued change"; 5xx / 429 / 401 mean "try again later".
+ */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    private static final String CHECK_INFO = "Please check the information and try again.";
 
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<ErrorResponse> handleResponseStatusException(
             ResponseStatusException ex
     ) {
+        HttpStatus status = HttpStatus.valueOf(ex.getStatusCode().value());
+        String message = ex.getReason() != null ? ex.getReason() : defaultMessage(status);
+        return build(status, message, null);
+    }
 
-        HttpStatus status = HttpStatus.valueOf(
-                ex.getStatusCode().value()
-        );
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException ex) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        for (FieldError fe : ex.getBindingResult().getFieldErrors()) {
+            errors.putIfAbsent(fe.getField(), fe.getDefaultMessage());
+        }
+        return build(HttpStatus.BAD_REQUEST, CHECK_INFO, errors);
+    }
 
-        ErrorResponse errorResponse = new ErrorResponse(
-                status.value(),
-                status.name(),
-                ex.getReason()
-        );
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ErrorResponse> handleConstraint(ConstraintViolationException ex) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        for (ConstraintViolation<?> v : ex.getConstraintViolations()) {
+            errors.putIfAbsent(v.getPropertyPath().toString(), v.getMessage());
+        }
+        return build(HttpStatus.BAD_REQUEST, CHECK_INFO, errors);
+    }
 
+    @ExceptionHandler({
+            HttpMessageNotReadableException.class,
+            MissingServletRequestParameterException.class,
+            MethodArgumentTypeMismatchException.class
+    })
+    public ResponseEntity<ErrorResponse> handleBadRequest(Exception ex) {
+        return build(HttpStatus.BAD_REQUEST, CHECK_INFO, null);
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleIntegrity(DataIntegrityViolationException ex) {
+        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
+        return build(HttpStatus.CONFLICT, "That already exists.", null);
+    }
+
+    /**
+     * Spring's own web exceptions (405, 415, 404 for unknown paths...) implement
+     * org.springframework.web.ErrorResponse and carry their status; anything
+     * else is a real server error.
+     */
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResponse> handleAny(Exception ex) {
+        if (ex instanceof org.springframework.web.ErrorResponse er) {
+            HttpStatus status = HttpStatus.valueOf(er.getStatusCode().value());
+            return build(status, defaultMessage(status), null);
+        }
+        log.error("Unhandled error", ex);
+        return build(HttpStatus.INTERNAL_SERVER_ERROR, defaultMessage(HttpStatus.INTERNAL_SERVER_ERROR), null);
+    }
+
+    private static ResponseEntity<ErrorResponse> build(
+            HttpStatus status, String message, Map<String, String> errors
+    ) {
         return ResponseEntity
                 .status(status)
-                .body(errorResponse);
+                .body(new ErrorResponse(status.value(), status.name(), message, errors));
+    }
+
+    private static String defaultMessage(HttpStatus status) {
+        return switch (status) {
+            case BAD_REQUEST, UNPROCESSABLE_ENTITY -> CHECK_INFO;
+            case UNAUTHORIZED -> "Please log in again.";
+            case FORBIDDEN -> "You are not allowed to do that.";
+            case NOT_FOUND -> "We could not find that.";
+            case METHOD_NOT_ALLOWED -> "That is not supported.";
+            case CONFLICT -> "That already exists.";
+            case TOO_MANY_REQUESTS -> "Too many attempts. Please wait a moment.";
+            default -> status.is5xxServerError()
+                    ? "The server had a problem. Please try again."
+                    : "Something went wrong. Please try again.";
+        };
     }
 }
