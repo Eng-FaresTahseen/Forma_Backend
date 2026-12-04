@@ -35,6 +35,17 @@ public class User {
     @Column(updatable = false, nullable = false)
     private Instant createdAt;
 
+    /**
+     * "PREMIUM" or empty. Deliberately nullable with no default: the column is added to a
+     * table that already has users, and an empty value simply means FREE.
+     */
+    @Column(name = "subscription_plan", length = 16)
+    private String subscriptionPlan;
+
+    /** Empty = no expiry. After this moment a PREMIUM user is treated as FREE again. */
+    @Column(name = "subscription_expires_at")
+    private Instant subscriptionExpiresAt;
+
     @OneToMany(mappedBy = "user")
     private List<NutritionLog> nutritionLogs = new ArrayList<>();
 
@@ -78,6 +89,13 @@ public class User {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    /** The plan that applies right now (an expired PREMIUM counts as FREE). */
+    public UserPlan getEffectivePlan() {
+        boolean premium = "PREMIUM".equalsIgnoreCase(subscriptionPlan);
+        boolean active = subscriptionExpiresAt == null || subscriptionExpiresAt.isAfter(Instant.now());
+        return premium && active ? UserPlan.PREMIUM : UserPlan.FREE;
     }
 
     @PrePersist

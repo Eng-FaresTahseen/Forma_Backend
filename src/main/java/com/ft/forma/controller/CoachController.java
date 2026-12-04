@@ -20,6 +20,11 @@ public class CoachController {
 
     @PostMapping("/chat")
     public ChatResponse chat(@Valid @RequestBody ChatRequest request) {
-        return new ChatResponse(coachService.chat(CurrentUser.id(), request.message()));
+        return coachService.chat(CurrentUser.id(), request.message(), request.history());
+    }
+
+    @GetMapping("/usage")
+    public UsageResponse usage() {
+        return coachService.usage(CurrentUser.id());
     }
 }
