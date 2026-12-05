@@ -87,12 +87,13 @@ public class GeminiKeyPool {
     }
 
     public void markRateLimited(PoolKey key) {
-        restingUntil.set(key.number() - 1, System.currentTimeMillis() + rateLimitRestMs);
+        // max(): a 429 arriving while the key is already resting as invalid must not shorten that rest
+        restingUntil.accumulateAndGet(key.number() - 1, System.currentTimeMillis() + rateLimitRestMs, Math::max);
         log.info("Gemini key #{} hit its quota (HTTP 429); resting for {}s", key.number(), rateLimitRestMs / 1000);
     }
 
     public void markInvalid(PoolKey key, int status, String providerMessage) {
-        restingUntil.set(key.number() - 1, System.currentTimeMillis() + invalidRestMs);
+        restingUntil.accumulateAndGet(key.number() - 1, System.currentTimeMillis() + invalidRestMs, Math::max);
         log.warn("Gemini key #{} was rejected (HTTP {}: {}); skipping it for {}s. Check or replace this key.",
                 key.number(), status, providerMessage, invalidRestMs / 1000);
     }

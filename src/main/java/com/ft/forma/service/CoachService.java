@@ -29,6 +29,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -168,10 +169,12 @@ public class CoachService {
         }
 
         boolean busy = false;
-        int attempts = 0;
+        int tried = 0;      // keys actually used for this message
+        int rejected = 0;   // of those, keys Google refused as unusable
 
         for (PoolKey key : keyPool.attemptOrder()) {
-            if (++attempts > MAX_ATTEMPTS) break;
+            if (tried == MAX_ATTEMPTS) break;
+            tried++;
 
             HttpResponse<String> response;
             try {
@@ -203,8 +206,13 @@ public class CoachService {
                 busy = true;
                 continue;
             }
-            if (status == 401 || status == 403) {      // this key is invalid / revoked / no access
+            // This key is invalid / revoked / expired / has no access. NOTE: Google answers a bad
+            // key with HTTP 400 (INVALID_ARGUMENT, reason API_KEY_INVALID), not 401, so 400 has to
+            // be looked at too. Otherwise one bad key in the pool breaks every request that
+            // happens to start on it, and the key is never put to rest.
+            if (status == 401 || status == 403 || isKeyProblem(status, response.body())) {
                 keyPool.markInvalid(key, status, providerMessage(response.body()));
+                rejected++;
                 continue;
             }
             if (status >= 500) {                       // Google-side trouble: try another key
@@ -221,7 +229,33 @@ public class CoachService {
         if (busy) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, BUSY);
         }
+        if (rejected > 0 && rejected == tried) {
+            // Not a temporary glitch: every key we tried was refused. The admin must fix the keys.
+            log.error("Every Gemini key that was tried was rejected. Check GEMINI_API_KEYS.");
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, UNAVAILABLE);
+        }
         throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, COULD_NOT_ANSWER);
+    }
+
+    /**
+     * True when a HTTP 400 answer is about the KEY (invalid, expired) or about what the key's
+     * project may do (for example the free tier is not offered there), not about our request.
+     * Another key can succeed in those cases, so the caller moves on. Any other 400 (bad JSON,
+     * unsupported setting...) would fail with every key, so it is not a key problem.
+     */
+    private boolean isKeyProblem(int status, String body) {
+        if (status != 400) return false;
+        try {
+            JsonNode error = mapper.readTree(body).path("error");
+            for (JsonNode detail : error.path("details")) {
+                if (detail.path("reason").asText("").startsWith("API_KEY_")) return true; // API_KEY_INVALID...
+            }
+            if ("FAILED_PRECONDITION".equals(error.path("status").asText(""))) return true; // billing / region
+            String m = error.path("message").asText("").toLowerCase(Locale.ROOT);
+            return m.contains("api key not valid") || m.contains("api key expired");
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private HttpRequest buildRequest(String model, PoolKey key, String payload) {

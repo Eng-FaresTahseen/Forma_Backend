@@ -1,12 +1,16 @@
 package com.ft.forma.service;
 
 import com.ft.forma.entity.identity.UserPlan;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** What each plan gets. Everything is set in application.properties / environment variables. */
 @Component
 public class CoachPlans {
+
+    private static final Logger log = LoggerFactory.getLogger(CoachPlans.class);
 
     public record PlanLimits(
             String name,
@@ -46,6 +50,17 @@ public class CoachPlans {
                 atLeast1(premiumDaily), atLeast1(premiumHistory), atLeast1(premiumTokens),
                 orDefault(premiumModel, baseModel),
                 clean(premiumThinking).isEmpty() ? baseThinking : clean(premiumThinking));
+
+        // A typo in an environment variable could silently make Premium worse than Free.
+        if (premium.dailyMessages() <= free.dailyMessages()
+                || premium.historyTurns() < free.historyTurns()
+                || premium.maxOutputTokens() < free.maxOutputTokens()) {
+            log.warn("PREMIUM is not better than FREE (messages/day {} vs {}, history turns {} vs {}, "
+                            + "max output tokens {} vs {}). Check the COACH_PREMIUM_* and COACH_FREE_* settings.",
+                    premium.dailyMessages(), free.dailyMessages(),
+                    premium.historyTurns(), free.historyTurns(),
+                    premium.maxOutputTokens(), free.maxOutputTokens());
+        }
     }
 
     public PlanLimits forPlan(UserPlan plan) {
