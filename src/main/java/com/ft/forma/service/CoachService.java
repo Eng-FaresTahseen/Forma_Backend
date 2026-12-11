@@ -1,10 +1,12 @@
 package com.ft.forma.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.ft.forma.config.JsonSupport;
+import com.ft.forma.ai.AiCapability;
+import com.ft.forma.ai.AiMessage;
+import com.ft.forma.ai.AiProviderException;
+import com.ft.forma.ai.AiRequest;
+import com.ft.forma.ai.AiRouter;
+import com.ft.forma.ai.AiUnavailableException;
+import com.ft.forma.ai.Conversation;
 import com.ft.forma.dto.CoachDtos.ChatResponse;
 import com.ft.forma.dto.CoachDtos.ChatTurn;
 import com.ft.forma.dto.CoachDtos.UsageResponse;
@@ -12,31 +14,21 @@ import com.ft.forma.entity.identity.User;
 import com.ft.forma.entity.identity.UserPlan;
 import com.ft.forma.repository.identity.UserRepository;
 import com.ft.forma.service.CoachPlans.PlanLimits;
-import com.ft.forma.service.GeminiKeyPool.PoolKey;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 
 /**
- * The AI coach, powered by the Google Gemini API.
+ * The AI coach (business layer).
  *
- * - The keys live ONLY on the server (GEMINI_API_KEYS), never in the app. They are used
- *   through a pool: requests rotate over the keys and move on when one is out of quota.
+ * - It knows nothing about vendors, URLs, keys or JSON: it builds a vendor-neutral
+ *   {@link AiRequest} and hands it to the {@link AiRouter}, which picks the provider/model
+ *   (Groq, OpenRouter, Gemini), falls back on rate limits and records usage.
  * - Every user has a daily message allowance that depends on their plan (FREE / PREMIUM).
  *   A message is reserved before the call and given back if the call fails.
  * - The app keeps the chat on the phone and sends the new message plus the last few turns,
@@ -48,11 +40,7 @@ import java.util.UUID;
 @Service
 public class CoachService {
 
-    private static final Logger log = LoggerFactory.getLogger(CoachService.class);
-
-    /** At most this many keys are tried for one message. */
-    private static final int MAX_ATTEMPTS = 3;
-    private static final Duration ATTEMPT_TIMEOUT = Duration.ofSeconds(20);
+    private static final String FEATURE = "COACH_CHAT";
 
     private static final String UNAVAILABLE = "The coach is not available right now.";
     private static final String COULD_NOT_ANSWER = "The coach could not answer. Please try again.";
@@ -82,37 +70,30 @@ public class CoachService {
     private final UserRepository userRepository;
     private final CoachQuotaService quota;
     private final CoachPlans plans;
-    private final GeminiKeyPool keyPool;
-    private final ObjectMapper mapper = JsonSupport.MAPPER;
-    private final HttpClient http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
-
-    private final String apiBase;
+    private final AiRouter ai;
 
     public CoachService(
             CoachContextBuilder contextBuilder,
             UserRepository userRepository,
             CoachQuotaService quota,
             CoachPlans plans,
-            GeminiKeyPool keyPool,
-            @Value("${coach.api-url:https://generativelanguage.googleapis.com/v1beta/models}") String apiBase
+            AiRouter ai
     ) {
         this.contextBuilder = contextBuilder;
         this.userRepository = userRepository;
         this.quota = quota;
         this.plans = plans;
-        this.keyPool = keyPool;
-        this.apiBase = apiBase.endsWith("/") ? apiBase.substring(0, apiBase.length() - 1) : apiBase;
+        this.ai = ai;
     }
 
     public ChatResponse chat(UUID userId, String message, List<ChatTurn> history) {
-        if (keyPool.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, UNAVAILABLE);
-        }
-
         UserPlan plan = planOf(userId);
         PlanLimits limits = plans.forPlan(plan);
+
+        // No provider with a key for this plan: nothing can answer (and nothing is charged).
+        if (!ai.hasConfiguredProvider(plan, AiCapability.TEXT)) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, UNAVAILABLE);
+        }
 
         // Reserve one message first; give it back if we cannot deliver an answer.
         int used = quota.consume(userId);
@@ -122,7 +103,7 @@ public class CoachService {
         }
 
         try {
-            String reply = askGemini(userId, message, history, limits);
+            String reply = ask(userId, plan, message, history, limits);
             return new ChatResponse(
                     reply, plan.name(), Math.max(0, limits.dailyMessages() - used), limits.dailyMessages());
         } catch (RuntimeException e) {
@@ -156,211 +137,40 @@ public class CoachService {
                 + "Upgrade to Premium for " + premium.dailyMessages() + " a day, or come back tomorrow.";
     }
 
-    // ---------------------------------------------------------------- Gemini call
+    // ---------------------------------------------------------------- AI call
 
-    private String askGemini(UUID userId, String message, List<ChatTurn> history, PlanLimits limits) {
+    private String ask(UUID userId, UserPlan plan, String message, List<ChatTurn> history, PlanLimits limits) {
         String system = SYSTEM_PROMPT + contextBuilder.build(userId);
 
-        String payload;
+        AiRequest request = new AiRequest(
+                system,
+                Conversation.normalize(toMessages(history), message, limits.historyTurns()),
+                limits.maxOutputTokens(),
+                limits.thinkingLevel(),
+                AiCapability.TEXT);
+
         try {
-            payload = mapper.writeValueAsString(buildBody(system, history, message, limits));
-        } catch (IOException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, COULD_NOT_ANSWER);
-        }
-
-        boolean busy = false;
-        int tried = 0;      // keys actually used for this message
-        int rejected = 0;   // of those, keys Google refused as unusable
-
-        for (PoolKey key : keyPool.attemptOrder()) {
-            if (tried == MAX_ATTEMPTS) break;
-            tried++;
-
-            HttpResponse<String> response;
-            try {
-                response = http.send(
-                        buildRequest(limits.model(), key, payload),
-                        HttpResponse.BodyHandlers.ofString());
-            } catch (IOException e) {
-                // Timeout or network trouble: try the next key. Never log the key or the message.
-                log.warn("Coach call with Gemini key #{} failed: {}", key.number(), e.getClass().getSimpleName());
-                continue;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, COULD_NOT_ANSWER);
-            }
-
-            int status = response.statusCode();
-
-            if (status / 100 == 2) {
-                try {
-                    return extractReply(mapper.readTree(response.body()));
-                } catch (IOException e) {
-                    log.warn("Coach provider sent an unreadable answer");
-                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, COULD_NOT_ANSWER);
-                }
-            }
-
-            if (status == 429) {                       // this key is out of quota
-                keyPool.markRateLimited(key);
-                busy = true;
-                continue;
-            }
-            // This key is invalid / revoked / expired / has no access. NOTE: Google answers a bad
-            // key with HTTP 400 (INVALID_ARGUMENT, reason API_KEY_INVALID), not 401, so 400 has to
-            // be looked at too. Otherwise one bad key in the pool breaks every request that
-            // happens to start on it, and the key is never put to rest.
-            if (status == 401 || status == 403 || isKeyProblem(status, response.body())) {
-                keyPool.markInvalid(key, status, providerMessage(response.body()));
-                rejected++;
-                continue;
-            }
-            if (status >= 500) {                       // Google-side trouble: try another key
-                log.warn("Gemini key #{} got HTTP {} from the provider", key.number(), status);
-                continue;
-            }
-
-            // 400 / 404 / ...: the request or the model name is wrong. Another key will not help.
-            log.warn("Coach provider answered HTTP {} for model '{}': {}",
-                    status, limits.model(), providerMessage(response.body()));
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, COULD_NOT_ANSWER);
-        }
-
-        if (busy) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, BUSY);
-        }
-        if (rejected > 0 && rejected == tried) {
-            // Not a temporary glitch: every key we tried was refused. The admin must fix the keys.
-            log.error("Every Gemini key that was tried was rejected. Check GEMINI_API_KEYS.");
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, UNAVAILABLE);
-        }
-        throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, COULD_NOT_ANSWER);
-    }
-
-    /**
-     * True when a HTTP 400 answer is about the KEY (invalid, expired) or about what the key's
-     * project may do (for example the free tier is not offered there), not about our request.
-     * Another key can succeed in those cases, so the caller moves on. Any other 400 (bad JSON,
-     * unsupported setting...) would fail with every key, so it is not a key problem.
-     */
-    private boolean isKeyProblem(int status, String body) {
-        if (status != 400) return false;
-        try {
-            JsonNode error = mapper.readTree(body).path("error");
-            for (JsonNode detail : error.path("details")) {
-                if (detail.path("reason").asText("").startsWith("API_KEY_")) return true; // API_KEY_INVALID...
-            }
-            if ("FAILED_PRECONDITION".equals(error.path("status").asText(""))) return true; // billing / region
-            String m = error.path("message").asText("").toLowerCase(Locale.ROOT);
-            return m.contains("api key not valid") || m.contains("api key expired");
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private HttpRequest buildRequest(String model, PoolKey key, String payload) {
-        return HttpRequest
-                .newBuilder(URI.create(apiBase + "/" + model + ":generateContent"))
-                .timeout(ATTEMPT_TIMEOUT)
-                .header("content-type", "application/json")
-                .header("x-goog-api-key", key.value())
-                .POST(HttpRequest.BodyPublishers.ofString(payload))
-                .build();
-    }
-
-    private ObjectNode buildBody(String system, List<ChatTurn> history, String message, PlanLimits limits) {
-        ObjectNode body = mapper.createObjectNode();
-
-        body.putObject("systemInstruction")
-                .putArray("parts")
-                .addObject()
-                .put("text", system);
-
-        body.set("contents", buildContents(history, message, limits.historyTurns()));
-
-        ObjectNode config = body.putObject("generationConfig");
-        config.put("maxOutputTokens", limits.maxOutputTokens());
-        // Temperature is left at the model default: Google recommends that for Gemini 3.x.
-        if (!limits.thinkingLevel().isBlank()) {
-            config.putObject("thinkingConfig")
-                    .put("thinkingLevel", limits.thinkingLevel().toUpperCase());
-        }
-        return body;
-    }
-
-    /** Google's own error text (e.g. "API key not valid"). It never contains the key. */
-    private String providerMessage(String body) {
-        try {
-            String m = mapper.readTree(body).path("error").path("message").asText("");
-            if (m.isBlank()) return "(no message)";
-            return m.length() > 300 ? m.substring(0, 300) : m;
-        } catch (Exception e) {
-            return "(unreadable response)";
-        }
-    }
-
-    /**
-     * Gemini wants alternating roles ("user" / "model") that start with "user".
-     * We trim the history to the plan's size, drop leading coach turns and merge neighbours
-     * that share a role, so a failed request on the phone can never produce an invalid chat.
-     */
-    private ArrayNode buildContents(List<ChatTurn> history, String message, int maxTurns) {
-        List<String[]> turns = new ArrayList<>(); // {geminiRole, text}
-
-        if (history != null && !history.isEmpty()) {
-            List<ChatTurn> recent = history.size() > maxTurns
-                    ? history.subList(history.size() - maxTurns, history.size())
-                    : history;
-            for (ChatTurn t : recent) {
-                if (t == null || t.text() == null || t.text().isBlank()) continue;
-                String role = "coach".equals(t.role()) ? "model" : "user";
-                if (turns.isEmpty() && role.equals("model")) continue;
-                append(turns, role, t.text().trim());
-            }
-        }
-        append(turns, "user", message.trim());
-
-        ArrayNode contents = mapper.createArrayNode();
-        for (String[] t : turns) {
-            ObjectNode c = contents.addObject();
-            c.put("role", t[0]);
-            c.putArray("parts").addObject().put("text", t[1]);
-        }
-        return contents;
-    }
-
-    private static void append(List<String[]> turns, String role, String text) {
-        if (!turns.isEmpty() && turns.get(turns.size() - 1)[0].equals(role)) {
-            String[] last = turns.get(turns.size() - 1);
-            last[1] = last[1] + "\n" + text;
-        } else {
-            turns.add(new String[]{role, text});
-        }
-    }
-
-    private String extractReply(JsonNode root) {
-        // The whole prompt was refused before any answer was written.
-        if (root.path("promptFeedback").hasNonNull("blockReason")) {
+            return ai.generate(new AiRouter.CallContext(userId, plan, FEATURE), request).text();
+        } catch (AiProviderException e) {
+            // The only kind the router lets through is a content refusal.
             return BLOCKED_REPLY;
+        } catch (AiUnavailableException e) {
+            throw switch (e.reason()) {
+                case BUSY -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, BUSY);
+                case NOT_CONFIGURED, MISCONFIGURED ->
+                        new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, UNAVAILABLE);
+                case FAILED -> new ResponseStatusException(HttpStatus.BAD_GATEWAY, COULD_NOT_ANSWER);
+            };
         }
+    }
 
-        JsonNode candidate = root.path("candidates").path(0);
-        StringBuilder reply = new StringBuilder();
-        for (JsonNode part : candidate.path("content").path("parts")) {
-            // Skip "thought" parts if a model returns its reasoning.
-            if (part.path("thought").asBoolean(false)) continue;
-            if (part.hasNonNull("text")) reply.append(part.get("text").asText());
+    private static List<AiMessage> toMessages(List<ChatTurn> history) {
+        List<AiMessage> out = new ArrayList<>();
+        if (history == null) return out;
+        for (ChatTurn t : history) {
+            if (t == null || t.text() == null) continue;
+            out.add("coach".equals(t.role()) ? AiMessage.assistant(t.text()) : AiMessage.user(t.text()));
         }
-
-        String text = reply.toString().trim();
-        if (text.isEmpty()) {
-            String finish = candidate.path("finishReason").asText("");
-            log.warn("Coach provider returned no text (finishReason={})", finish);
-            if ("SAFETY".equals(finish) || "PROHIBITED_CONTENT".equals(finish)) {
-                return BLOCKED_REPLY;
-            }
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, COULD_NOT_ANSWER);
-        }
-        return text;
+        return out;
     }
 }
