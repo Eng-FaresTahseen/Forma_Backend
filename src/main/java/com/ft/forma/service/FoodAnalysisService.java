@@ -1,6 +1,7 @@
 package com.ft.forma.service;
 
 import com.ft.forma.ai.AiCapability;
+import com.ft.forma.ai.AiGateway;
 import com.ft.forma.ai.AiMessage;
 import com.ft.forma.ai.AiProviderException;
 import com.ft.forma.ai.AiRequest;
@@ -72,7 +73,7 @@ public class FoodAnalysisService {
     private final UserRepository userRepository;
     private final ImageQuotaService quota;
     private final ImageValidator validator;
-    private final AiRouter ai;
+    private final AiGateway ai; // the scheduled gateway (2C-1): every AI call waits for its turn here
     private final int structuredMaxOutputTokens;
     private final int maxRepairAttempts;
 
@@ -80,7 +81,7 @@ public class FoodAnalysisService {
             UserRepository userRepository,
             ImageQuotaService quota,
             ImageValidator validator,
-            AiRouter ai,
+            AiGateway ai,
             @Value("${coach.structured.max-output-tokens:2000}") int structuredMaxOutputTokens,
             @Value("${coach.structured.max-repair-attempts:1}") int maxRepairAttempts
     ) {
@@ -179,7 +180,9 @@ public class FoodAnalysisService {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, BLOCKED);
         } catch (AiUnavailableException e) {
             throw switch (e.reason()) {
-                case BUSY -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, BUSY);
+                case BUSY, OVERLOADED -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, BUSY);
+                case TOO_MANY_REQUESTS ->
+                        new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, CoachService.TOO_MANY_IN_FLIGHT);
                 case NOT_CONFIGURED, MISCONFIGURED -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, UNAVAILABLE);
                 case FAILED -> new ResponseStatusException(HttpStatus.BAD_GATEWAY, COULD_NOT_ANALYSE);
             };

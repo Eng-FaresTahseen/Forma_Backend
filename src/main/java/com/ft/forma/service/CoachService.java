@@ -1,6 +1,7 @@
 package com.ft.forma.service;
 
 import com.ft.forma.ai.AiCapability;
+import com.ft.forma.ai.AiGateway;
 import com.ft.forma.ai.AiMessage;
 import com.ft.forma.ai.AiProviderException;
 import com.ft.forma.ai.AiRequest;
@@ -45,6 +46,8 @@ public class CoachService {
     static final String UNAVAILABLE = "The coach is not available right now.";
     static final String COULD_NOT_ANSWER = "The coach could not answer. Please try again.";
     static final String BUSY = "The coach is busy. Please try again in a moment.";
+    static final String TOO_MANY_IN_FLIGHT =
+            "You already have requests in progress. Please wait for them to finish.";
     static final String BLOCKED_REPLY =
             "I can't help with that one. Ask me about your training, meals, recovery or progress "
                     + "and I'll gladly dig in.";
@@ -70,14 +73,14 @@ public class CoachService {
     private final UserRepository userRepository;
     private final CoachQuotaService quota;
     private final CoachPlans plans;
-    private final AiRouter ai;
+    private final AiGateway ai; // the scheduled gateway (2C-1): every AI call waits for its turn here
 
     public CoachService(
             CoachContextBuilder contextBuilder,
             UserRepository userRepository,
             CoachQuotaService quota,
             CoachPlans plans,
-            AiRouter ai
+            AiGateway ai
     ) {
         this.contextBuilder = contextBuilder;
         this.userRepository = userRepository;
@@ -156,7 +159,8 @@ public class CoachService {
             return BLOCKED_REPLY;
         } catch (AiUnavailableException e) {
             throw switch (e.reason()) {
-                case BUSY -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, BUSY);
+                case BUSY, OVERLOADED -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, BUSY);
+                case TOO_MANY_REQUESTS -> new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, TOO_MANY_IN_FLIGHT);
                 case NOT_CONFIGURED, MISCONFIGURED ->
                         new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, UNAVAILABLE);
                 case FAILED -> new ResponseStatusException(HttpStatus.BAD_GATEWAY, COULD_NOT_ANSWER);
