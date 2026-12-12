@@ -42,14 +42,14 @@ public class CoachService {
 
     private static final String FEATURE = "COACH_CHAT";
 
-    private static final String UNAVAILABLE = "The coach is not available right now.";
-    private static final String COULD_NOT_ANSWER = "The coach could not answer. Please try again.";
-    private static final String BUSY = "The coach is busy. Please try again in a moment.";
-    private static final String BLOCKED_REPLY =
+    static final String UNAVAILABLE = "The coach is not available right now.";
+    static final String COULD_NOT_ANSWER = "The coach could not answer. Please try again.";
+    static final String BUSY = "The coach is busy. Please try again in a moment.";
+    static final String BLOCKED_REPLY =
             "I can't help with that one. Ask me about your training, meals, recovery or progress "
                     + "and I'll gladly dig in.";
 
-    private static final String SYSTEM_PROMPT = """
+    static final String SYSTEM_PROMPT = """
             You are Forma's personal fitness coach inside a workout and nutrition app.
             Answer the user's question using the context below about THEM.
             Rules:

@@ -157,6 +157,8 @@ public final class AiRouter {
     private List<ModelSpec> configuredChain(UserPlan plan, AiCapability capability) {
         List<ModelSpec> out = new ArrayList<>();
         for (ModelSpec s : table.chain(plan, capability)) {
+            // An image request may only ever reach a model that can see; never strip the image.
+            if (capability == AiCapability.VISION && !s.supports(AiCapability.VISION)) continue;
             AiProvider p = providers.get(s.provider());
             if (p != null && p.isConfigured()) out.add(s);
         }

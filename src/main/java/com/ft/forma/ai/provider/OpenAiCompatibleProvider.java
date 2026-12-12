@@ -94,10 +94,22 @@ public abstract class OpenAiCompatibleProvider implements AiProvider {
         if (!request.systemPrompt().isBlank()) {
             messages.addObject().put("role", "system").put("content", request.systemPrompt());
         }
-        for (AiMessage m : request.messages()) {
-            messages.addObject()
-                    .put("role", m.role() == AiMessage.Role.ASSISTANT ? "assistant" : "user")
-                    .put("content", m.text());
+        int imageAt = request.imageMessageIndex();
+        for (int i = 0; i < request.messages().size(); i++) {
+            AiMessage m = request.messages().get(i);
+            ObjectNode msg = messages.addObject();
+            msg.put("role", m.role() == AiMessage.Role.ASSISTANT ? "assistant" : "user");
+            if (i == imageAt) {
+                // OpenAI-style multimodal content: text part + one image_url part per image (data URL).
+                ArrayNode parts = msg.putArray("content");
+                parts.addObject().put("type", "text").put("text", m.text());
+                for (ImageInput img : request.images()) {
+                    parts.addObject().put("type", "image_url")
+                            .putObject("image_url").put("url", img.dataUrl());
+                }
+            } else {
+                msg.put("content", m.text());
+            }
         }
         body.put("max_tokens", request.maxOutputTokens());
         return body;

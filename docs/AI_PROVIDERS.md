@@ -55,3 +55,35 @@ gives per provider/model totals for the Milestone 2 admin analytics.
 ## FREE / PREMIUM and quota (unchanged logic)
 `User.getEffectivePlan()` -> `CoachPlans` limits -> `CoachQuotaService` (PostgreSQL upsert, reserve before
 the call, refund on failure). `GET /api/coach/usage` and the response shape of `POST /api/coach/chat` are unchanged.
+
+## Vision (Milestone 2B)
+
+- `ai/ImageInput(bytes, mediaType)` - jpeg/png/webp only, bytes copied, `toString()` never shows bytes.
+- `AiRequest` has a 6th component `images`; the old 5-argument constructor still works (no images).
+  Images require `capability=VISION` and a VISION request requires >=1 image (constructor enforces it).
+  Images attach to the LAST user message. Max `AiRequest.MAX_IMAGES` = 5.
+- `AiRouter.configuredChain` drops any model that does not `supports(VISION)` for VISION requests; no image
+  request can reach a text model and the image is never stripped. No vision model configured => `NOT_CONFIGURED`.
+- Gemini: each image becomes `{"inline_data":{"mime_type":..,"data":<base64>}}` (snake_case, as in Google's REST example) before the text part.
+- Groq / OpenRouter (OpenAI-compatible): the image message's `content` becomes
+  `[{"type":"text",..},{"type":"image_url","image_url":{"url":"data:<mime>;base64,..."}}]`.
+- Request size: Vercel Functions reject bodies > 4.5 MB (vercel.com docs, checked Dec 2026), so
+  `coach.image.max-bytes` defaults to 3,000,000 bytes.
+- Feature using it: `FoodAnalysisService` (feature `FOOD_IMAGE_ANALYSIS`), one `AiRouter.generate` per photo (a text-only repair call only if the JSON is invalid).
+
+### Vision models: what the providers' docs said (web, read Dec 2026; NOT live-called)
+| Provider | Documented | Source |
+|---|---|---|
+| Groq | vision models `qwen/qwen3.8-27b` (max 3 images/request; 20 MB request cap for image-URL requests) and `meta-models/muse-spark-open` (limited preview, contact Groq). Images as OpenAI-style `image_url`, local files as a base64 `data:` URL. | console.groq.com/docs/vision |
+| Gemini | REST `generateContent` with `inline_data{mime_type,data}`; JPEG/PNG/WebP/HEIC/HEIF; inline data counts toward a 20 MB total request. The docs' examples use `gemini-3.8-flash`. | ai.google.dev/gemini-api/docs/generate-content/image-understanding |
+| OpenRouter | NOT checked (model list changes; pick a vision model on openrouter.ai/models filtered by image input). | - |
+
+Nothing was called live, so no model ID is confirmed to work with YOUR keys/quota. `CapabilityDetector` matches every `gemini*` model, Groq `llama-4`/`vision`
+names and OpenRouter vision-ish names, but NOT Groq's Qwen model. Suggested config (verify the IDs first):
+```
+AI_VISION_MODELS=groq:qwen/qwen3.8-27b
+AI_ROUTE_PREMIUM_VISION=gemini:gemini-3.8-flash,groq:qwen/qwen3.8-27b
+AI_ROUTE_FREE_VISION=            # FREE has no photo analysis; leave empty
+```
+To check a model ID, run the food-analysis item of `LOCAL_VERIFICATION_CHECKLIST.md` and look at `ai_usage_event` (`capability` VISION, `failure_kind`).
+A 400/404 `BAD_REQUEST` row means the model ID is wrong for that provider. The app caps uploads at 3 MB, well under both providers' documented limits.

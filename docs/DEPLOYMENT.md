@@ -9,9 +9,11 @@
 - No `mvnw`, no Flyway/Liquibase migrations exist. The schema is managed by Hibernate
   (`spring.jpa.hibernate.ddl-auto=update`).
 
-## NOT verified (be honest about it)
-- Nothing was built or deployed in the session that produced this ZIP: the sandbox could not reach
-  Maven Central, so `mvn test` / `mvn package` / `docker build` were **not run** (see MILESTONE_1_REPORT.md).
+## Verification status (be honest about it)
+- The Claude sandbox that wrote Milestone 1 could not reach Maven Central, so it never ran
+  `mvn test` / `mvn package` / `docker build`. The project owner later reported running them locally:
+  72 tests passed, the Maven package succeeded and the Docker image built (user-reported, not
+  re-checked by Claude; see MILESTONE_1_REPORT.md).
 - Vercel's current limits for the container runtime (max request duration, memory, concurrency,
   scale-to-zero / cold starts, whether instances are long-lived) were **not checked**. Look them up
   in your Vercel plan before relying on any number below.
@@ -25,7 +27,7 @@
 | No sleeping | Retries never `sleep`; a transient error is retried once immediately, then the next model is tried. |
 | Shared state | The **daily message quota and usage log are in PostgreSQL** (works across instances). |
 | Per-instance state | Provider cooldowns (`ProviderHealthTracker`), the Gemini key-pool rest times and the existing `RateLimitFilter` are **in memory, per instance**. With several instances each learns separately. This costs a few extra provider calls, it never breaks correctness. No global in-memory queue was built. |
-| Scheduling / priority | Not implemented (Milestone 2). It must use PostgreSQL (e.g. `SELECT ... FOR UPDATE SKIP LOCKED`), not process memory. |
+| Scheduling / priority | **Still NOT implemented** (2B spec section 6, deferred; see `MILESTONE_2B_TO_2C_HANDOFF.md`). It must use PostgreSQL (e.g. `SELECT ... FOR UPDATE SKIP LOCKED`), not process memory. |
 | Extra infrastructure | None required by Milestone 1. |
 
 ## Environment variables
@@ -54,3 +56,13 @@ not fall through to `GEMINI_API_KEYS`. Delete empty variables instead of leaving
 3. Only then merge to the production branch.
 4. The new table `ai_usage_event` is created automatically at startup (`ddl-auto=update`);
    `db/migrations/001_ai_usage_event.sql` is the same schema for manual use.
+
+## Photo uploads (Milestone 2B)
+- Vercel Functions reject request bodies over **4.5 MB** (Vercel docs, checked Dec 2026). The container is served as a Vercel Function, so
+  the whole multipart request must stay below that. Defaults: file <= 3,000,000 bytes (`COACH_IMAGE_MAX_BYTES`), whole request <= 3,300,000 bytes
+  (`COACH_IMAGE_MAX_REQUEST_BYTES`). They map to `spring.servlet.multipart.max-file-size` / `max-request-size`; oversize answers 413.
+  If you raise one, raise the other and keep it below 4.5 MB (base64 to the provider adds ~33%, which is a separate, outbound request).
+- `spring.servlet.multipart.file-size-threshold=4MB`: uploads stay in memory, no temp file is written to the container disk. Nothing is persisted.
+- The model call for a photo is slower than chat: it still obeys `AI_TOTAL_BUDGET_SECONDS` (55 s) / `AI_ATTEMPT_TIMEOUT_SECONDS`. Lower them if your Vercel function duration is shorter.
+- New table `image_usage` (auto-created; manual SQL `db/migrations/003_image_usage.sql`). New optional env names: `COACH_IMAGE_MAX_BYTES`,
+  `COACH_IMAGE_MAX_REQUEST_BYTES`, `COACH_IMAGE_FREE_DAILY`, `COACH_IMAGE_PREMIUM_DAILY`. A vision-capable model must be configured (see `AI_PROVIDERS.md`).
