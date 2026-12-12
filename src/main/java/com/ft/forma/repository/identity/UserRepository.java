@@ -2,6 +2,10 @@ package com.ft.forma.repository.identity;
 
 import com.ft.forma.entity.identity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -12,4 +16,29 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     boolean existsByPublicId(String publicId);
     Optional<User> findByEmail(String email);
     Optional<User> findByEmailIgnoreCase(String email);
+
+    /** The stored role of one user without loading the entity (empty = no such user). */
+    @Query(value = "SELECT COALESCE(role, 'USER') FROM users WHERE id = :id", nativeQuery = true)
+    Optional<String> findRoleNameById(@Param("id") UUID id);
+
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM users WHERE role = :role)", nativeQuery = true)
+    boolean existsByRole(@Param("role") String role);
+
+    /**
+     * First-admin bootstrap: makes ONE existing user ADMIN, and only while no administrator
+     * exists (a single atomic statement, safe if two instances start at the same time).
+     * Returns the number of rows changed (1 or 0).
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = "UPDATE users SET role = 'ADMIN' WHERE id = :id "
+            + "AND NOT EXISTS (SELECT 1 FROM users a WHERE a.role = 'ADMIN')", nativeQuery = true)
+    int promoteToAdminIfNoAdmin(@Param("id") UUID id);
+    /**
+     * Row lock on one user (SELECT id ... FOR UPDATE). A native id-only query on purpose: locking the
+     * entity would join the eager one-to-one relations, and PostgreSQL refuses FOR UPDATE on the
+     * nullable side of an outer join. Load the entity AFTER this call, in the same transaction.
+     */
+    @Query(value = "SELECT id FROM users WHERE id = :id FOR UPDATE", nativeQuery = true)
+    Optional<UUID> lockById(@Param("id") UUID id);
 }
