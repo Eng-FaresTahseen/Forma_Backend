@@ -6,6 +6,7 @@ import com.ft.forma.ai.provider.GroqProvider;
 import com.ft.forma.ai.provider.JdkHttpTransport;
 import com.ft.forma.ai.provider.OpenRouterProvider;
 import com.ft.forma.entity.identity.UserPlan;
+import com.ft.forma.logic.ImageValidator;
 import com.ft.forma.service.CoachPlans;
 import com.ft.forma.service.GeminiKeyPool;
 
@@ -123,5 +124,11 @@ public class AiConfig {
                 Duration.ofSeconds(Math.max(1, transientSeconds)),
                 Duration.ofSeconds(Math.max(5, budgetSeconds)));
         return new AiRouter(providers, table, health, settings, recorder, Clock.systemUTC());
+    }
+
+    /** Validates uploaded food photos (real bytes, size cap). Used by the 2B endpoint (part 2). */
+    @Bean
+    public ImageValidator imageValidator(@Value("${coach.image.max-bytes:3000000}") int maxBytes) {
+        return new ImageValidator(Math.max(1024, maxBytes));
     }
 }

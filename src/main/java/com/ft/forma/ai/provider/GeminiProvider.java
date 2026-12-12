@@ -146,10 +146,21 @@ public class GeminiProvider implements AiProvider {
         body.putObject("systemInstruction").putArray("parts").addObject().put("text", request.systemPrompt());
 
         ArrayNode contents = body.putArray("contents");
-        for (AiMessage m : request.messages()) {
+        int imageAt = request.imageMessageIndex();
+        for (int i = 0; i < request.messages().size(); i++) {
+            AiMessage m = request.messages().get(i);
             ObjectNode c = contents.addObject();
             c.put("role", m.role() == AiMessage.Role.ASSISTANT ? "model" : "user");
-            c.putArray("parts").addObject().put("text", m.text());
+            ArrayNode parts = c.putArray("parts");
+            if (i == imageAt) {
+                // Gemini inline image data: {"inline_data": {"mime_type": ..., "data": <base64>}} (snake_case, as in Google's REST docs, checked Dec 2026)
+                for (ImageInput img : request.images()) {
+                    parts.addObject().putObject("inline_data")
+                            .put("mime_type", img.mediaType())
+                            .put("data", img.base64());
+                }
+            }
+            parts.addObject().put("text", m.text());
         }
 
         ObjectNode config = body.putObject("generationConfig");
