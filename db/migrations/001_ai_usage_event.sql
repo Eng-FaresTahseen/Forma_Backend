@@ -1,21 +1,20 @@
--- Milestone 1: AI provider usage log.
--- The app uses spring.jpa.hibernate.ddl-auto=update, so Hibernate creates this table by
--- itself on first start. This file documents the schema (and can be run by hand if ddl-auto
--- is ever switched off). Safe to run more than once.
+-- Milestone 1: AI provider usage log (one row per provider attempt).
+-- Hibernate (ddl-auto=update) creates this table automatically at startup.
+-- Use this file only if you prefer to create it by hand. Safe to run twice.
 CREATE TABLE IF NOT EXISTS ai_usage_event (
-    id            uuid         PRIMARY KEY,
-    user_id       uuid,
-    plan          varchar(16)  NOT NULL,
-    feature       varchar(32)  NOT NULL,
-    provider      varchar(16)  NOT NULL,
-    model         varchar(120) NOT NULL,
-    capability    varchar(16)  NOT NULL,
-    success       boolean      NOT NULL,
-    failure_kind  varchar(24),
-    input_tokens  integer      NOT NULL,
-    output_tokens integer      NOT NULL,
-    latency_ms    bigint       NOT NULL,
-    created_at    timestamptz  NOT NULL
+    id            UUID         PRIMARY KEY,
+    user_id       UUID,
+    plan          VARCHAR(16)  NOT NULL,
+    feature       VARCHAR(32)  NOT NULL,
+    provider      VARCHAR(16)  NOT NULL,
+    model         VARCHAR(120) NOT NULL,
+    capability    VARCHAR(16)  NOT NULL,
+    success       BOOLEAN      NOT NULL,
+    failure_kind  VARCHAR(24),
+    input_tokens  INTEGER      NOT NULL,
+    output_tokens INTEGER      NOT NULL,
+    latency_ms    BIGINT       NOT NULL,
+    created_at    TIMESTAMP(6) WITH TIME ZONE NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ai_usage_created        ON ai_usage_event (created_at);
 CREATE INDEX IF NOT EXISTS idx_ai_usage_user_created   ON ai_usage_event (user_id, created_at);
