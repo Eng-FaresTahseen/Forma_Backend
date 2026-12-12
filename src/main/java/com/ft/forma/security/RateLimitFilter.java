@@ -31,7 +31,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
             "/api/auth/signup", new Rule("/api/auth/signup", 10, 60_000, false),
             "/api/auth/refresh", new Rule("/api/auth/refresh", 30, 60_000, false),
             "/api/groups/join", new Rule("/api/groups/join", 10, 60_000, true),
-            "/api/coach/chat", new Rule("/api/coach/chat", 20, 60_000, true)
+            "/api/coach/chat", new Rule("/api/coach/chat", 20, 60_000, true),
+            "/api/coach/food-analysis", new Rule("/api/coach/food-analysis", 5, 60_000, true)
     );
 
     private static final int CLEANUP_THRESHOLD = 10_000;
@@ -50,7 +51,15 @@ public class RateLimitFilter extends OncePerRequestFilter {
             FilterChain chain
     ) throws ServletException, IOException {
 
-        Rule rule = "POST".equals(request.getMethod()) ? RULES.get(request.getRequestURI()) : null;
+        Rule rule = null;
+        if ("POST".equals(request.getMethod())) {
+            String uri = request.getRequestURI();
+            rule = RULES.get(uri);
+            // Sending a message inside a saved conversation shares the chat budget.
+            if (rule == null && uri.startsWith("/api/coach/conversations/") && uri.endsWith("/messages")) {
+                rule = RULES.get("/api/coach/chat");
+            }
+        }
         if (rule == null) {
             chain.doFilter(request, response);
             return;
