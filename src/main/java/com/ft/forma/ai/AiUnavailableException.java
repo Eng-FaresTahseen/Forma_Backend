@@ -11,7 +11,11 @@ public class AiUnavailableException extends RuntimeException {
         /** Every candidate that was tried rejected our credentials. */
         MISCONFIGURED,
         /** Anything else (timeouts, bad responses, time budget spent). */
-        FAILED
+        FAILED,
+        /** Scheduler (2C-1): the shared AI queue is full or the maximum wait expired. Maps to 503. */
+        OVERLOADED,
+        /** Scheduler (2C-1): this user already has the maximum number of AI jobs in flight. Maps to 429. */
+        TOO_MANY_REQUESTS
     }
 
     private final Reason reason;

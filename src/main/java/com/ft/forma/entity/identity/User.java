@@ -46,6 +46,17 @@ public class User {
     @Column(name = "subscription_expires_at")
     private Instant subscriptionExpiresAt;
 
+    /**
+     * USER or ADMIN. Never bound from a request body: there is deliberately NO setter. It is
+     * changed only by the server-side bootstrap (security/AdminBootstrap) or by a database
+     * administrator. columnDefinition lets ddl-auto=update add the column to a table that already
+     * has users (they become USER); db/migrations/005_user_roles.sql does the same explicitly.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", nullable = false, length = 16,
+            columnDefinition = "varchar(16) not null default 'USER'")
+    private UserRole role = UserRole.USER;
+
     @OneToMany(mappedBy = "user")
     private List<NutritionLog> nutritionLogs = new ArrayList<>();
 
@@ -91,11 +102,41 @@ public class User {
         return createdAt;
     }
 
+    /** The role (never null: a missing value counts as USER). Independent of the plan. */
+    public UserRole getRole() {
+        return role == null ? UserRole.USER : role;
+    }
+
     /** The plan that applies right now (an expired PREMIUM counts as FREE). */
     public UserPlan getEffectivePlan() {
         boolean premium = "PREMIUM".equalsIgnoreCase(subscriptionPlan);
         boolean active = subscriptionExpiresAt == null || subscriptionExpiresAt.isAfter(Instant.now());
         return premium && active ? UserPlan.PREMIUM : UserPlan.FREE;
+    }
+
+    /** Stored expiry of the subscription (null = none / no expiry). Read-only for callers. */
+    public Instant getSubscriptionExpiresAt() {
+        return subscriptionExpiresAt;
+    }
+
+    /** True when the stored plan is PREMIUM, whether or not it has expired. */
+    public boolean hasStoredPremium() {
+        return "PREMIUM".equalsIgnoreCase(subscriptionPlan);
+    }
+
+    /**
+     * The ONLY write path for the plan (Milestone 2C-3). Called by SubscriptionService inside an
+     * audited, ADMIN-only transaction; no request DTO is ever mapped onto this entity.
+     */
+    public void grantPremium(Instant expiresAt) {
+        this.subscriptionPlan = "PREMIUM";
+        this.subscriptionExpiresAt = expiresAt;
+    }
+
+    /** Back to FREE: clears plan and expiry (the history lives in subscription_audit). */
+    public void revokePremium() {
+        this.subscriptionPlan = null;
+        this.subscriptionExpiresAt = null;
     }
 
     @PrePersist

@@ -11,6 +11,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -44,6 +45,16 @@ public class GlobalExceptionHandler {
         HttpStatus status = HttpStatus.valueOf(ex.getStatusCode().value());
         String message = ex.getReason() != null ? ex.getReason() : defaultMessage(status);
         return build(status, message, null);
+    }
+
+    /**
+     * Defence in depth: an AccessDeniedException thrown from inside a controller (for example by a
+     * future method-security annotation) must be a 403 in the usual shape, not fall into the generic 500.
+     * Route-level checks (/api/admin/**) answer earlier, in SecurityConfig, with the same status.
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex) {
+        return build(HttpStatus.FORBIDDEN, defaultMessage(HttpStatus.FORBIDDEN), null);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

@@ -25,7 +25,7 @@ import java.util.UUID;
  * Every attempt is reported to the {@link AiUsageRecorder}.
  * No Spring or HTTP here: pure logic, unit-tested with fake providers and a fake clock.
  */
-public final class AiRouter {
+public final class AiRouter implements AiGateway {
 
     public record Settings(
             int maxCandidateAttempts,
@@ -63,6 +63,7 @@ public final class AiRouter {
     }
 
     /** True when at least one model with a key exists for this plan and capability. */
+    @Override
     public boolean hasConfiguredProvider(UserPlan plan, AiCapability capability) {
         return !configuredChain(plan, capability).isEmpty();
     }
@@ -78,6 +79,7 @@ public final class AiRouter {
         return ready;
     }
 
+    @Override
     public AiResponse generate(CallContext ctx, AiRequest request) {
         List<ModelSpec> order = plannedOrder(ctx.plan(), request.capability());
         if (order.isEmpty()) {

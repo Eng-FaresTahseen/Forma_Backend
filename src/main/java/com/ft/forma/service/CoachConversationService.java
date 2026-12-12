@@ -1,6 +1,7 @@
 package com.ft.forma.service;
 
 import com.ft.forma.ai.AiCapability;
+import com.ft.forma.ai.AiGateway;
 import com.ft.forma.ai.AiMessage;
 import com.ft.forma.ai.AiProviderException;
 import com.ft.forma.ai.AiRequest;
@@ -83,7 +84,7 @@ public class CoachConversationService {
     private final UserRepository userRepository;
     private final CoachQuotaService quota;
     private final CoachPlans plans;
-    private final AiRouter ai;
+    private final AiGateway ai; // the scheduled gateway (2C-1): every AI call waits for its turn here
     private final int summaryTriggerChars;
     private final int summaryMaxOutputTokens;
     private final int structuredMaxOutputTokens;
@@ -95,7 +96,7 @@ public class CoachConversationService {
             UserRepository userRepository,
             CoachQuotaService quota,
             CoachPlans plans,
-            AiRouter ai,
+            AiGateway ai,
             @Value("${coach.context.summary-trigger-chars:4000}") int summaryTriggerChars,
             @Value("${coach.context.summary-max-output-tokens:400}") int summaryMaxOutputTokens,
             @Value("${coach.structured.max-output-tokens:2000}") int structuredMaxOutputTokens,
@@ -315,7 +316,9 @@ public class CoachConversationService {
             return null; // the router only lets a content refusal through
         } catch (AiUnavailableException e) {
             throw switch (e.reason()) {
-                case BUSY -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, CoachService.BUSY);
+                case BUSY, OVERLOADED -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, CoachService.BUSY);
+                case TOO_MANY_REQUESTS ->
+                        new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, CoachService.TOO_MANY_IN_FLIGHT);
                 case NOT_CONFIGURED, MISCONFIGURED ->
                         new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, CoachService.UNAVAILABLE);
                 case FAILED -> new ResponseStatusException(HttpStatus.BAD_GATEWAY, CoachService.COULD_NOT_ANSWER);
