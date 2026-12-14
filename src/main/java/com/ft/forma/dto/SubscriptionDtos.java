@@ -1,5 +1,6 @@
 package com.ft.forma.dto;
 
+import com.ft.forma.entity.identity.PlanCodes;
 import com.ft.forma.entity.subscription.SubscriptionAudit;
 import com.ft.forma.entity.subscription.SubscriptionRequest;
 import jakarta.validation.constraints.Max;
@@ -12,8 +13,8 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * Forma Pro (internal plan PREMIUM) request/review API shapes, Milestone 2C-3. Request bodies carry no
- * user id, plan, role or status: the owner is the authenticated user and the plan is always PREMIUM.
+ * Forma Pro (internal plan code PRO, formerly PREMIUM) request/review API shapes, Milestone 2C-3. Request bodies carry no
+ * user id, plan, role or status: the owner is the authenticated user and the plan is always PRO.
  * (Admin bodies below are only reachable under /api/admin/** and are not bound to any entity.)
  */
 public final class SubscriptionDtos {
@@ -88,7 +89,7 @@ public final class SubscriptionDtos {
     ) {
         public static AuditView from(SubscriptionAudit a) {
             return new AuditView(a.getId().toString(), a.getAction().name(), a.getActorId().toString(),
-                    a.getPreviousPlan(), a.getPreviousExpiresAt(), a.getNewPlan(), a.getNewExpiresAt(),
+                    PlanCodes.normalize(a.getPreviousPlan()), a.getPreviousExpiresAt(), PlanCodes.normalize(a.getNewPlan()), a.getNewExpiresAt(),
                     a.getRequestId() == null ? null : a.getRequestId().toString(), a.getNote(), a.getCreatedAt());
         }
     }
