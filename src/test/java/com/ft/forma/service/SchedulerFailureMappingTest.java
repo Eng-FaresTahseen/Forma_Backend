@@ -61,10 +61,10 @@ class SchedulerFailureMappingTest {
 
     @Test
     void foodAnalysisMapsSchedulerRefusalsAndRefundsOnce() {
-        user(UserPlan.PREMIUM);
+        user(UserPlan.PRO);
         ImageQuotaService quota = mock(ImageQuotaService.class);
-        when(quota.dailyLimit(UserPlan.PREMIUM)).thenReturn(5);
-        when(quota.reserve(userId, UserPlan.PREMIUM)).thenReturn(true);
+        when(quota.dailyLimit(UserPlan.PRO)).thenReturn(5);
+        when(quota.reserve(userId, UserPlan.PRO)).thenReturn(true);
         FoodAnalysisService service = new FoodAnalysisService(users, quota, new ImageValidator(3_000_000), gateway, 2000, 1);
 
         when(gateway.generate(any(), any())).thenThrow(
