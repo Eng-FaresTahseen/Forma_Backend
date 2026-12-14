@@ -30,9 +30,10 @@ public class AdminQueryRepository {
     public record AiFilter(Instant from, Instant toExclusive, UUID userId, String provider, String model,
                            String plan, String feature, String capability, Boolean success, String failureKind) {}
 
-    private static final String PREMIUM = "upper(subscription_plan) = 'PREMIUM'";
-    private static final String ACTIVE = "(" + PREMIUM + " AND (subscription_expires_at IS NULL OR subscription_expires_at > :now))";
-    private static final String EXPIRED = "(" + PREMIUM + " AND subscription_expires_at IS NOT NULL AND subscription_expires_at <= :now)";
+    /** Stored Forma Pro: PRO, or the legacy PREMIUM spelling (rows not yet migrated by 013 still count). */
+    private static final String PRO = "upper(subscription_plan) IN ('PRO','PREMIUM')";
+    private static final String ACTIVE = "(" + PRO + " AND (subscription_expires_at IS NULL OR subscription_expires_at > :now))";
+    private static final String EXPIRED = "(" + PRO + " AND subscription_expires_at IS NOT NULL AND subscription_expires_at <= :now)";
 
     private static final Map<String, String> AI_DIMENSIONS = Map.of(
             "provider", "provider", "plan", "plan", "feature", "feature", "capability", "capability",
@@ -58,9 +59,9 @@ public class AdminQueryRepository {
         String sql = "SELECT count(*) AS total,"
                 + " count(*) FILTER (WHERE role = 'ADMIN') AS admins,"
                 + " count(*) FILTER (WHERE " + ACTIVE + ") AS premium_active,"
-                + " count(*) FILTER (WHERE " + PREMIUM + " AND subscription_expires_at IS NULL) AS premium_no_expiry,"
+                + " count(*) FILTER (WHERE " + PRO + " AND subscription_expires_at IS NULL) AS premium_no_expiry,"
                 + " count(*) FILTER (WHERE " + EXPIRED + ") AS premium_expired,"
-                + " count(*) FILTER (WHERE " + PREMIUM + " AND subscription_expires_at > :now AND subscription_expires_at <= :soon) AS expiring_soon,"
+                + " count(*) FILTER (WHERE " + PRO + " AND subscription_expires_at > :now AND subscription_expires_at <= :soon) AS expiring_soon,"
                 + " count(*) FILTER (WHERE created_at >= :from AND created_at < :to) AS in_range"
                 + " FROM users";
         MapSqlParameterSource p = new MapSqlParameterSource()
@@ -175,7 +176,11 @@ public class AdminQueryRepository {
         eq(sb, p, "user_id", "uid", f.userId());
         eq(sb, p, "provider", "provider", f.provider());
         eq(sb, p, "model", "model", f.model());
-        eq(sb, p, "plan", "plan", f.plan());
+        if ("PRO".equals(f.plan())) {
+            sb.append(" AND plan IN ('PRO','PREMIUM')"); // usage rows written before 3C-1 say PREMIUM
+        } else {
+            eq(sb, p, "plan", "plan", f.plan());
+        }
         eq(sb, p, "feature", "feature", f.feature());
         eq(sb, p, "capability", "capability", f.capability());
         eq(sb, p, "failure_kind", "failureKind", f.failureKind());
@@ -232,10 +237,10 @@ public class AdminQueryRepository {
             w.append(" AND (lower(email) LIKE :q ESCAPE '\\' OR lower(name) LIKE :q ESCAPE '\\' OR lower(public_id) LIKE :q ESCAPE '\\')");
             p.addValue("q", "%" + escapeLike(f.q().toLowerCase(Locale.ROOT)) + "%");
         }
-        if ("PREMIUM".equals(f.plan()) || "ACTIVE".equals(f.subscription())) w.append(" AND ").append(ACTIVE);
+        if ("PRO".equals(f.plan()) || "ACTIVE".equals(f.subscription())) w.append(" AND ").append(ACTIVE);
         if ("FREE".equals(f.plan())) w.append(" AND NOT coalesce(").append(ACTIVE).append(", false)");
         if ("EXPIRED".equals(f.subscription())) w.append(" AND ").append(EXPIRED);
-        if ("NONE".equals(f.subscription())) w.append(" AND NOT coalesce(").append(PREMIUM).append(", false)");
+        if ("NONE".equals(f.subscription())) w.append(" AND NOT coalesce(").append(PRO).append(", false)");
         if (f.role() != null) {
             w.append(" AND role = :role");
             p.addValue("role", f.role());
