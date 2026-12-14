@@ -38,6 +38,7 @@ The latest source ZIP is authoritative if this ledger and code disagree. Update 
 | 3C-2B | **IMPLEMENTED; Maven NOT run, migration 015 / SQL check NOT run** | `FORMA_AI_3C2B_REPORT.md`, `FORMA_AI_3C2B_TO_3C2C_HANDOFF.md`, `docs/AI_USAGE_LEDGER_3C2B.md` | Persistent monthly per-user usage ledger derived from `ai_usage_event`. Migration 015. |
 | 3C-2C | **IMPLEMENTED; Maven NOT run, migration 016 / SQL check / race test NOT run** | `FORMA_AI_3C2C_REPORT.md`, `FORMA_AI_3C2C_TO_3C2D_HANDOFF.md`, `docs/AI_QUOTA_RESERVATION_3C2C.md` | Monthly token+cost quota reservation (not wired into AI features). Migration 016. |
 | 3C-3A | **IMPLEMENTED (written, NOT compiled, NOT run)** | `FORMA_AI_3C3A_REPORT.md`, `FORMA_AI_3C3A_TO_3C3B_HANDOFF.md`, `docs/SUBSCRIPTION_TERMS_3C3A.md` | `subscription_term` data model (MONTHLY/ANNUAL/CUSTOM, price snapshot), migration 018 + legacy backfill. No workflow writes it yet. |
+| 3C-3B | **IMPLEMENTED (written, NOT compiled, NOT run)** | `FORMA_AI_3C3B_REPORT.md`, `FORMA_AI_3C3B_TO_3C3C_HANDOFF.md`, `docs/SUBSCRIPTION_LIFECYCLE_3C3B.md` | Central `SubscriptionLifecycleService`; admin approval/change and redemption write terms + user row + audit atomically. Migration 019. |
 | 3C-2E | **IMPLEMENTED (written, NOT compiled, NOT run)** | `FORMA_AI_3C2E_REPORT.md`, `FORMA_AI_3C2E_HANDOFF.md`, `docs/AI_QUOTA_INTEGRATION_3C2E.md` | Quota gateway on every AI call, central error codes, monthly usage block. Completes 3C-2. No migration. |
 | 3C-2D | **IMPLEMENTED; Maven/JUnit, migration 017 / SQL check NOT run** | `FORMA_AI_3C2D_REPORT.md`, `FORMA_AI_3C2D_TO_3C2E_HANDOFF.md`, `docs/AI_QUOTA_SETTLEMENT_3C2D.md` | Settlement/reconciliation of reservations (success, failed-billable, release), overage recording, idempotent + status-gated. Migration 017. |
 
@@ -279,3 +280,10 @@ Verification legend as before: **implemented** = code written; **statically revi
 - `SubscriptionTerm` (immutable entity), `SubscriptionTermRepository`, `SubscriptionTermService` (calendar `periodEnd` anchored, `newTerm` with catalogue price snapshot, `newCustomTerm`; inactive plans like MAX rejected). Not wired into admin/approval/redemption flows (3C-3B). `users.subscription_*` remains the effective-plan source.
 - Tests (NOT RUN): `SubscriptionTermTest`. Docs: `docs/SUBSCRIPTION_TERMS_3C3A.md`, `docs/LOCAL_VERIFICATION_CHECKLIST_3C3A.md`.
 - Next: 3C-3B per `FORMA_AI_3C3A_TO_3C3B_HANDOFF.md`.
+
+## Milestone 3C-3B state (implemented; NOT compiled, NOT run: no Maven/Spring jars, no PostgreSQL)
+- Migration **019** (next free **020**): `subscription_audit` + nullable `term_id`, `billing_interval`, `price_amount`, `price_currency`; action `PLAN_CHANGED` allowed (Hibernate enum CHECK dropped as in 008).
+- `service/SubscriptionLifecycleService` is the single writer of term + `users.subscription_*` + audit (`activate`, `grantOrExtend`, `extend`, `changePlan`, `deactivate`; all `@Transactional(MANDATORY)`, user row lock first, superseded term flushed before the new insert). `SubscriptionService` keeps validation/date rules and HTTP contracts and delegates (constructor now takes the lifecycle instead of the audit repository). `RedemptionCodeService` unchanged.
+- Policies: plan change immediate, no proration, old term CANCELED and kept; extension moves the same term's end (snapshot untouched); sources PURCHASE/LEGACY refused; MAX/FREE/unknown plans refused; `users.*` still the effective-plan source; no scheduler (lazy closing of stale ACTIVE terms).
+- Tests (NOT RUN): `SubscriptionLifecycleTest` (10) + `LifecycleTestSupport`; two existing tests' constructor lines updated. Docs: `docs/SUBSCRIPTION_LIFECYCLE_3C3B.md`, `docs/LOCAL_VERIFICATION_CHECKLIST_3C3B.md`.
+- Next: 3C-3C per `FORMA_AI_3C3B_TO_3C3C_HANDOFF.md`.

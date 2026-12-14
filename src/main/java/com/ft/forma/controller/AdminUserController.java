@@ -1,5 +1,8 @@
 package com.ft.forma.controller;
 
+
+import com.ft.forma.dto.SubscriptionManagementDtos.PlanTermBody;
+import com.ft.forma.dto.SubscriptionManagementDtos.TermChangeView;
 import com.ft.forma.dto.AdminAnalyticsDtos.*;
 import com.ft.forma.dto.SubscriptionDtos.SubscriptionChangeBody;
 import com.ft.forma.security.CurrentUser;
@@ -55,5 +58,17 @@ public class AdminUserController {
     public AdminUserSubscriptionView changeSubscription(@PathVariable UUID userId,
                                                         @Valid @RequestBody SubscriptionChangeBody body) {
         return subscriptions.changeSubscription(CurrentUser.id(), userId, body);
+    }
+
+    /** MONTHLY / ANNUAL Forma Pro with the catalogue price, through the central activation service (replaces an active term). */
+    @PostMapping("/{userId}/subscription/activate-term")
+    public TermChangeView activateTerm(@PathVariable UUID userId, @Valid @RequestBody PlanTermBody body) {
+        return subscriptions.activateTerm(CurrentUser.id(), userId, body);
+    }
+
+    /** Switch an active subscription to another plan / interval (no proration; 409 when unchanged). */
+    @PostMapping("/{userId}/subscription/change-plan")
+    public TermChangeView changePlan(@PathVariable UUID userId, @Valid @RequestBody PlanTermBody body) {
+        return subscriptions.changePlan(CurrentUser.id(), userId, body);
     }
 }

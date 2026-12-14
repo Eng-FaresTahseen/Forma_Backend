@@ -56,38 +56,48 @@ class AiQuotaSettlementTest {
         return c -> c != null && c.compareTo(bd(s)) == 0;
     }
 
+    /** Built WITHOUT any {@code when(...)}: usable inside another stubbing or inside an Answer (nested stubbing is illegal in Mockito). */
+    private static AiQuotaReservation reservation(java.util.Map<String, Object> v) {
+        return mock(AiQuotaReservation.class, inv -> v.containsKey(inv.getMethod().getName())
+                ? v.get(inv.getMethod().getName()) : RETURNS_DEFAULTS.answer(inv));
+    }
+
+    private static java.util.Map<String, Object> openValues(Status st, long tokens, String usd) {
+        java.util.Map<String, Object> v = new java.util.HashMap<>();
+        v.put("getId", RID);
+        v.put("getUserId", USER);
+        v.put("getLedgerId", LEDGER);
+        v.put("getFeature", "COACH_CHAT");
+        v.put("getReservedTokens", tokens);
+        v.put("getReservedCostUsd", bd(usd).setScale(10));
+        v.put("getStatus", st);
+        return v;
+    }
+
     private static AiQuotaReservation open(Status st, long tokens, String usd) {
-        AiQuotaReservation r = mock(AiQuotaReservation.class);
-        when(r.getId()).thenReturn(RID);
-        when(r.getUserId()).thenReturn(USER);
-        when(r.getLedgerId()).thenReturn(LEDGER);
-        when(r.getFeature()).thenReturn("COACH_CHAT");
-        when(r.getReservedTokens()).thenReturn(tokens);
-        when(r.getReservedCostUsd()).thenReturn(bd(usd).setScale(10));
-        when(r.getStatus()).thenReturn(st);
-        return r;
+        return reservation(openValues(st, tokens, usd));
     }
 
     /** A SETTLED row reflecting exactly what the service passed to markSettled. */
     private static AiQuotaReservation settledFrom(Object[] a, long reservedTokens, String reservedUsd) {
-        AiQuotaReservation r = open(Status.SETTLED, reservedTokens, reservedUsd);
-        when(r.getOperationId()).thenReturn((UUID) a[2]);
-        when(r.getOutcome()).thenReturn((String) a[3]);
-        when(r.getUsageAccuracy()).thenReturn((String) a[4]);
-        when(r.getCostStatus()).thenReturn((String) a[5]);
-        when(r.getActualInputTokens()).thenReturn((Long) a[6]);
-        when(r.getActualOutputTokens()).thenReturn((Long) a[7]);
-        when(r.getActualTotalTokens()).thenReturn((Long) a[8]);
-        when(r.getActualCostUsd()).thenReturn((BigDecimal) a[9]);
-        when(r.getTokenDelta()).thenReturn((Long) a[10]);
-        when(r.getCostDeltaUsd()).thenReturn((BigDecimal) a[11]);
-        when(r.getReleasedTokens()).thenReturn((Long) a[12]);
-        when(r.getReleasedCostUsd()).thenReturn((BigDecimal) a[13]);
-        when(r.getOverageTokens()).thenReturn((Long) a[14]);
-        when(r.getOverageCostUsd()).thenReturn((BigDecimal) a[15]);
-        when(r.getProviderAttempts()).thenReturn((Integer) a[16]);
-        when(r.getClosedAt()).thenReturn(NOW);
-        return r;
+        java.util.Map<String, Object> v = openValues(Status.SETTLED, reservedTokens, reservedUsd);
+        v.put("getOperationId", (UUID) a[2]);
+        v.put("getOutcome", (String) a[3]);
+        v.put("getUsageAccuracy", (String) a[4]);
+        v.put("getCostStatus", (String) a[5]);
+        v.put("getActualInputTokens", (Long) a[6]);
+        v.put("getActualOutputTokens", (Long) a[7]);
+        v.put("getActualTotalTokens", (Long) a[8]);
+        v.put("getActualCostUsd", (BigDecimal) a[9]);
+        v.put("getTokenDelta", (Long) a[10]);
+        v.put("getCostDeltaUsd", (BigDecimal) a[11]);
+        v.put("getReleasedTokens", (Long) a[12]);
+        v.put("getReleasedCostUsd", (BigDecimal) a[13]);
+        v.put("getOverageTokens", (Long) a[14]);
+        v.put("getOverageCostUsd", (BigDecimal) a[15]);
+        v.put("getProviderAttempts", (Integer) a[16]);
+        v.put("getClosedAt", NOW);
+        return reservation(v);
     }
 
     @BeforeEach

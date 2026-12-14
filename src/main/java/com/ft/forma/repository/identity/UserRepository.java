@@ -1,12 +1,15 @@
 package com.ft.forma.repository.identity;
 
 import com.ft.forma.entity.identity.User;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -41,4 +44,9 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      */
     @Query(value = "SELECT id FROM users WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<UUID> lockById(@Param("id") UUID id);
+
+    /** 3C-3C: users whose stored Forma Pro has an expiry that has been reached (expiry <= now). Read-only candidate list. */
+    @Query("select u.id from User u where u.subscriptionPlan is not null and u.subscriptionExpiresAt is not null "
+            + "and u.subscriptionExpiresAt <= :now order by u.subscriptionExpiresAt asc, u.id asc")
+    List<UUID> findIdsWithExpiredStoredPro(@Param("now") Instant now, Pageable pageable);
 }

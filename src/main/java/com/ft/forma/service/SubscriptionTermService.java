@@ -19,8 +19,7 @@ import java.util.UUID;
 
 /**
  * Subscription term construction (3C-3A): calendar period arithmetic and the historical price snapshot. It builds
- * {@link SubscriptionTerm} objects but does NOT persist them or change any existing workflow (admin activation, request
- * approval and redemption still write only the user row + audit; wiring comes in 3C-3B). Plans and prices come from the
+ * {@link SubscriptionTerm} objects but does NOT persist them; {@code SubscriptionLifecycleService} (3C-3B) is the only caller. Plans and prices come from the
  * catalogue only; an inactive plan (MAX today) cannot get a term. An ADMIN role has no bearing here.
  */
 @Service
@@ -64,6 +63,25 @@ public class SubscriptionTermService {
         };
     }
 
+    /**
+     * End of the period that follows {@code term}'s current end, for a MONTHLY or ANNUAL term: the smallest anchor + N
+     * calendar units that is strictly after the current end (so 31 Jan anchor: 28 Feb -> 31 Mar, no drift). A CUSTOM term has no
+     * calendar rule and needs an explicit end instead.
+     */
+    public Instant nextPeriodEnd(SubscriptionTerm term) {
+        Interval interval = term.getBillingInterval();
+        if (interval == Interval.CUSTOM || term.getCurrentPeriodEnd() == null) {
+            throw new IllegalArgumentException("A custom term has no calendar period; pass an explicit end.");
+        }
+        ZonedDateTime anchor = term.getStartedAt().atZone(zone);
+        Instant end = term.getCurrentPeriodEnd();
+        java.time.temporal.ChronoUnit unit = interval == Interval.MONTHLY
+                ? java.time.temporal.ChronoUnit.MONTHS : java.time.temporal.ChronoUnit.YEARS;
+        long n = Math.max(1, unit.between(anchor, end.atZone(zone)));
+        while (!anchor.plus(n, unit).toInstant().isAfter(end)) n++;
+        return anchor.plus(n, unit).toInstant();
+    }
+
     /** A new MONTHLY or ANNUAL term starting now (or at {@code start}) with the catalogue price captured as a snapshot. */
     public SubscriptionTerm newTerm(UUID userId, String planCode, Interval interval, Source source, Instant start) {
         if (interval == Interval.CUSTOM) throw new IllegalArgumentException("Use newCustomTerm for a custom duration.");
@@ -84,6 +102,11 @@ public class SubscriptionTermService {
         PlanDefinition plan = activePlan(planCode);
         return new SubscriptionTerm(userId, plan.getCode(), Interval.CUSTOM, Status.ACTIVE, source, from, from, end, now,
                 null, null, now);
+    }
+
+    /** The catalogue plan when it exists and is active (MAX is inactive, so it is refused here). Used by the lifecycle service. */
+    public PlanDefinition requireActivePlan(String planCode) {
+        return activePlan(planCode);
     }
 
     private PlanDefinition activePlan(String planCode) {

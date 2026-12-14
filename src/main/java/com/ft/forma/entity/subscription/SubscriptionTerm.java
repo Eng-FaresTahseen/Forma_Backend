@@ -13,6 +13,9 @@ import java.util.UUID;
  *
  * The term's validity is independent of AI usage periods: AI allowances reset monthly (3C-2) even for ANNUAL terms.
  * Legacy admin / approval / redemption grants are CUSTOM terms (original length and price cannot be reconstructed: price NULL).
+ *
+ * 3C-3B: only {@code SubscriptionLifecycleService} changes a term, through {@link #extendTo}, {@link #expire} and
+ * {@link #cancel}. Plan, interval, source, start and the price snapshot never change after creation.
  */
 @Entity
 @Table(name = "subscription_term", indexes = {
@@ -98,8 +101,28 @@ public class SubscriptionTerm {
         this.updatedAt = now;
     }
 
-    public void markExpired(Instant now) {
+    /** Moves the end of an ACTIVE term later (never shorter). The price snapshot and interval are untouched. */
+    public void extendTo(Instant newEnd, Instant now) {
+        if (status != Status.ACTIVE) throw new IllegalStateException("Only an active term can be extended.");
+        if (currentPeriodEnd == null || newEnd == null || !newEnd.isAfter(currentPeriodEnd)) {
+            throw new IllegalStateException("An extension must move the end later.");
+        }
+        this.currentPeriodEnd = newEnd;
+        this.updatedAt = now;
+    }
+
+    /** ACTIVE -> EXPIRED (the end passed). The recorded end is kept. */
+    public void expire(Instant now) {
+        if (status != Status.ACTIVE) throw new IllegalStateException("Only an active term can expire.");
         this.status = Status.EXPIRED;
+        this.updatedAt = now;
+    }
+
+    /** ACTIVE -> CANCELED (replaced by a new term or deactivated by an authorised action). The recorded end is kept. */
+    public void cancel(Instant now) {
+        if (status != Status.ACTIVE) throw new IllegalStateException("Only an active term can be canceled.");
+        this.status = Status.CANCELED;
+        this.canceledAt = now;
         this.updatedAt = now;
     }
 

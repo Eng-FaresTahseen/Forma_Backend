@@ -53,17 +53,22 @@ class AiQuotaReservationTest {
                 FeatureAccess.LIMITED, image);
     }
 
+    /**
+     * A reservation double built WITHOUT any {@code when(...)} call: the getters are answered from a map by default-answer, so this
+     * helper can be used inside another {@code when(...).thenReturn(...)} (nested stubbing raises UnfinishedStubbingException).
+     */
     private static AiQuotaReservation res(UUID id, UUID user, AiQuotaReservation.Status st, long tokens, String usd, String key) {
-        AiQuotaReservation r = mock(AiQuotaReservation.class);
-        when(r.getId()).thenReturn(id);
-        when(r.getUserId()).thenReturn(user);
-        when(r.getLedgerId()).thenReturn(LEDGER);
-        when(r.getFeature()).thenReturn("COACH_CHAT");
-        when(r.getReservedTokens()).thenReturn(tokens);
-        when(r.getReservedCostUsd()).thenReturn(new BigDecimal(usd).setScale(10));
-        when(r.getStatus()).thenReturn(st);
-        when(r.getIdempotencyKey()).thenReturn(key);
-        return r;
+        java.util.Map<String, Object> v = new java.util.HashMap<>();
+        v.put("getId", id);
+        v.put("getUserId", user);
+        v.put("getLedgerId", LEDGER);
+        v.put("getFeature", "COACH_CHAT");
+        v.put("getReservedTokens", tokens);
+        v.put("getReservedCostUsd", new BigDecimal(usd).setScale(10));
+        v.put("getStatus", st);
+        v.put("getIdempotencyKey", key);
+        return mock(AiQuotaReservation.class, inv -> v.containsKey(inv.getMethod().getName())
+                ? v.get(inv.getMethod().getName()) : RETURNS_DEFAULTS.answer(inv));
     }
 
     @BeforeEach
@@ -259,7 +264,9 @@ class AiQuotaReservationTest {
         when(ledgerRepo.addPending(any(), anyLong(), any(), anyLong(), any())).thenReturn(1);
         service.reserve(USER, "COACH_CHAT", 10, new BigDecimal("0.001"), null);
         verify(entitlements).findEffective("FREE");
-        verify(entitlements, never()).findEffective("MAX");
+        // MAX is looked up exactly once: by the direct reserveForPlan("MAX") call above (that is how it is denied). The stored-MAX
+        // user resolved to FREE and added no MAX lookup.
+        verify(entitlements, times(1)).findEffective("MAX");
     }
 
     // cost policy

@@ -276,6 +276,14 @@ public class AdminQueryRepository {
         return out;
     }
 
+    /** 3C-3D: ids of users whose email, name or public id contains {@code q} (case-insensitive, LIKE wildcards escaped), at most {@code limit}. */
+    public List<UUID> userIdsMatching(String q, int limit) {
+        MapSqlParameterSource p = new MapSqlParameterSource()
+                .addValue("q", "%" + escapeLike(q.toLowerCase(Locale.ROOT)) + "%").addValue("lim", limit);
+        return jdbc.query("SELECT id FROM users WHERE lower(email) LIKE :q ESCAPE '\\' OR lower(name) LIKE :q ESCAPE '\\' "
+                + "OR lower(public_id) LIKE :q ESCAPE '\\' ORDER BY id LIMIT :lim", p, (rs, i) -> rs.getObject("id", UUID.class));
+    }
+
     static String escapeLike(String s) {
         return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }

@@ -1,16 +1,17 @@
 package com.ft.forma.service;
 
 import com.ft.forma.dto.SubscriptionDtos.*;
+import com.ft.forma.dto.SubscriptionManagementDtos.PlanTermBody;
+import com.ft.forma.dto.SubscriptionManagementDtos.TermChangeView;
 import com.ft.forma.entity.identity.PlanCodes;
 import com.ft.forma.entity.identity.User;
-import com.ft.forma.entity.subscription.SubscriptionAudit;
+import com.ft.forma.entity.subscription.SubscriptionTerm;
 import com.ft.forma.entity.subscription.SubscriptionAudit.Action;
 import com.ft.forma.entity.subscription.SubscriptionRequest;
 import com.ft.forma.entity.subscription.SubscriptionRequestStatus;
 import com.ft.forma.repository.admin.AdminQueryRepository;
 import com.ft.forma.repository.admin.AdminQueryRepository.UserRow;
 import com.ft.forma.repository.identity.UserRepository;
-import com.ft.forma.repository.subscription.SubscriptionAuditRepository;
 import com.ft.forma.repository.subscription.SubscriptionRequestRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -32,7 +33,8 @@ import java.util.stream.Collectors;
 /**
  * Manual Forma Pro lifecycle (Milestone 2C-3): users request, administrators approve / reject / change
  * the subscription. No payments. The plan lives where it always lived (users.subscription_plan /
- * subscription_expires_at, read through User.getEffectivePlan()); this class is the only writer.
+ * subscription_expires_at, read through User.getEffectivePlan()). This class validates the request and decides the dates
+ * (unchanged HTTP contracts); every write (term, user row, audit) goes through {@link SubscriptionLifecycleService} (3C-3B).
  *
  * Concurrency: every decision runs in one transaction that first takes row locks (request, then user;
  * a user-only lock for direct changes), so two admins, or an admin and a cancelling user, are serialised
@@ -47,21 +49,21 @@ public class SubscriptionService {
 
     private final UserRepository users;
     private final SubscriptionRequestRepository requests;
-    private final SubscriptionAuditRepository audits;
+    private final SubscriptionLifecycleService lifecycle;
     private final AdminQueryRepository queries;
     private final Clock clock;
 
     @Autowired
     public SubscriptionService(UserRepository users, SubscriptionRequestRepository requests,
-                               SubscriptionAuditRepository audits, AdminQueryRepository queries) {
-        this(users, requests, audits, queries, Clock.systemUTC());
+                               SubscriptionLifecycleService lifecycle, AdminQueryRepository queries) {
+        this(users, requests, lifecycle, queries, Clock.systemUTC());
     }
 
     SubscriptionService(UserRepository users, SubscriptionRequestRepository requests,
-                        SubscriptionAuditRepository audits, AdminQueryRepository queries, Clock clock) {
+                        SubscriptionLifecycleService lifecycle, AdminQueryRepository queries, Clock clock) {
         this.users = users;
         this.requests = requests;
-        this.audits = audits;
+        this.lifecycle = lifecycle;
         this.queries = queries;
         this.clock = clock;
     }
@@ -148,7 +150,8 @@ public class SubscriptionService {
         User user = users.findById(r.getUserId()).orElseThrow(SubscriptionService::userNotFound);
         Instant newExpiry = extendedExpiry(user, body.expiresAt(), body.durationDays(), now);
         String note = cleanText(body.note());
-        applyGrant(user, newExpiry, adminId, Action.REQUEST_APPROVED, r.getId(), note, now);
+        lifecycle.grantOrExtend(proGrant(user.getId(), SubscriptionTerm.Source.REQUEST_APPROVAL, newExpiry, adminId,
+                Action.REQUEST_APPROVED, r.getId(), note, now));
         r.approve(adminId, note, newExpiry, now);
         requests.save(r);
         return AdminRequestView.from(r, brief(user, now));
@@ -182,18 +185,17 @@ public class SubscriptionService {
                 Instant expiry = body.expiresAt() != null
                         ? validFuture(body.expiresAt(), now)
                         : validFuture(now.plus(body.durationDays(), ChronoUnit.DAYS), now);
-                applyGrant(user, expiry, adminId, Action.ACTIVATE, null, note, now);
+                lifecycle.activate(proGrant(userId, SubscriptionTerm.Source.ADMIN, expiry, adminId, Action.ACTIVATE, null, note, now));
             }
             case EXTEND -> {
                 if (!user.hasStoredPro()) throw conflict("This user has no Forma Pro to extend. Use ACTIVATE.");
-                applyGrant(user, extendedExpiry(user, body.expiresAt(), body.durationDays(), now),
-                        adminId, Action.EXTEND, null, note, now);
+                requireExpectedExpiry(body.expectedExpiresAt(), user.getSubscriptionExpiresAt());
+                lifecycle.extend(new SubscriptionLifecycleService.ExtensionCommand(userId,
+                        extendedExpiry(user, body.expiresAt(), body.durationDays(), now), adminId, Action.EXTEND, null, note));
             }
             case DEACTIVATE -> {
                 if (!user.hasStoredPro()) throw conflict("This user has no Forma Pro to deactivate.");
-                audit(user, adminId, Action.DEACTIVATE, null, "FREE", null, note, now);
-                user.revokePro();
-                users.save(user);
+                lifecycle.deactivate(userId, adminId, note);
             }
             default -> throw new IllegalStateException();
         }
@@ -201,6 +203,41 @@ public class SubscriptionService {
     }
 
     public record AdminUserSubscriptionView(UserBrief user) {}
+
+    /**
+     * Admin: start a MONTHLY or ANNUAL Forma Pro term (catalogue price snapshot, calendar end) through the central activation
+     * service. Same semantics as ACTIVATE: an existing active term is ended (CANCELED = replaced) and kept in history.
+     * Plan, price and dates are decided server-side; the body only names the plan and the interval.
+     */
+    @Transactional
+    public TermChangeView activateTerm(UUID adminId, UUID userId, PlanTermBody body) {
+        SubscriptionTerm.Interval interval = termInterval(body.billingInterval());
+        Instant now = clock.instant();
+        SubscriptionLifecycleService.Outcome o = lifecycle.activate(new SubscriptionLifecycleService.ActivationCommand(userId,
+                PlanCodes.normalize(body.planCode()), interval, SubscriptionTerm.Source.ADMIN, now, null, adminId, Action.ACTIVATE, null, cleanText(body.note())));
+        return TermChangeView.of(o, brief(users.findById(userId).orElseThrow(SubscriptionService::userNotFound), now));
+    }
+
+    /** Admin: switch an active subscription to another plan / interval through the lifecycle service (its rules: no proration, 409 if unchanged). */
+    @Transactional
+    public TermChangeView changePlan(UUID adminId, UUID userId, PlanTermBody body) {
+        SubscriptionTerm.Interval interval = termInterval(body.billingInterval());
+        Instant now = clock.instant();
+        SubscriptionLifecycleService.Outcome o = lifecycle.changePlan(new SubscriptionLifecycleService.ChangeCommand(userId,
+                PlanCodes.normalize(body.planCode()), interval, adminId, cleanText(body.note())));
+        return TermChangeView.of(o, brief(users.findById(userId).orElseThrow(SubscriptionService::userNotFound), now));
+    }
+
+    private static SubscriptionTerm.Interval termInterval(String value) {
+        try {
+            SubscriptionTerm.Interval i = SubscriptionTerm.Interval.valueOf(value == null ? "" : value.trim().toUpperCase(Locale.ROOT));
+            if (i != SubscriptionTerm.Interval.CUSTOM) return i;
+        } catch (IllegalArgumentException ignored) {
+            // falls through to the 400 below
+        }
+        throw AdminAnalyticsService.bad("billingInterval must be MONTHLY or ANNUAL.");
+    }
+
 
     // =====================================================================================
     // Redemption codes (Milestone 2C-4B). Called ONLY by RedemptionCodeService, inside its transaction.
@@ -236,9 +273,8 @@ public class SubscriptionService {
         if (newExpiry.isAfter(now.plus(MAX_FUTURE_DAYS, ChronoUnit.DAYS))) {
             throw conflict("This code would extend your Forma Pro beyond the maximum of about 5 years, so it was not used.");
         }
-        audit(user, userId, Action.CODE_REDEEMED, null, PlanCodes.PRO, newExpiry, "Redemption code " + codeId, now);
-        user.grantPro(newExpiry);
-        users.save(user);
+        lifecycle.grantOrExtend(proGrant(userId, SubscriptionTerm.Source.REDEMPTION, newExpiry, userId, Action.CODE_REDEEMED, null,
+                "Redemption code " + codeId, now));
         return new CodeGrant(newExpiry, active);
     }
 
@@ -258,18 +294,11 @@ public class SubscriptionService {
         }
     }
 
-    private void applyGrant(User user, Instant newExpiry, UUID adminId, Action action, UUID requestId, String note, Instant now) {
-        audit(user, adminId, action, requestId, PlanCodes.PRO, newExpiry, note, now);
-        user.grantPro(newExpiry);
-        users.save(user);
-    }
-
-    /** Writes the audit row from the user's CURRENT (pre-change) stored values. */
-    private void audit(User user, UUID adminId, Action action, UUID requestId, String newPlan,
-                       Instant newExpiry, String note, Instant now) {
-        audits.save(new SubscriptionAudit(user.getId(), adminId, action,
-                user.hasStoredPro() ? PlanCodes.PRO : "FREE", user.getSubscriptionExpiresAt(),
-                newPlan, newExpiry, requestId, note, now));
+    /** A custom-duration (day-based) Forma Pro grant: the existing admin / approval / redemption contracts. Plan is fixed server-side. */
+    private static SubscriptionLifecycleService.ActivationCommand proGrant(UUID userId, SubscriptionTerm.Source source, Instant end,
+                                                                          UUID actorId, Action action, UUID requestId, String note, Instant now) {
+        return new SubscriptionLifecycleService.ActivationCommand(userId, PlanCodes.PRO, SubscriptionTerm.Interval.CUSTOM, source,
+                now, end, actorId, action, requestId, note);
     }
 
     /**
@@ -297,6 +326,18 @@ public class SubscriptionService {
         return validFuture(base.plus(days, ChronoUnit.DAYS), now);
     }
 
+    /**
+     * Duplicate-renewal guard (3C-3C). When the admin sends the expiry they saw, an EXTEND applies only if it is still the stored one;
+     * a repeated or stale request (double click, retry, two admins) is a 409 and nothing changes. Absent = the original contract.
+     * Compared at millisecond precision (JSON clients and the database differ in sub-millisecond digits).
+     */
+    private static void requireExpectedExpiry(Instant expected, Instant current) {
+        if (expected == null) return;
+        if (current == null || !expected.truncatedTo(ChronoUnit.MILLIS).equals(current.truncatedTo(ChronoUnit.MILLIS))) {
+            throw conflict("This subscription changed since it was loaded (it may already have been renewed). Reload it and try again.");
+        }
+    }
+
     private static void requireExactlyOne(Instant explicit, Integer days) {
         if ((explicit == null) == (days == null)) {
             throw AdminAnalyticsService.bad("Send exactly one of expiresAt or durationDays.");
@@ -317,20 +358,20 @@ public class SubscriptionService {
         return expiresAt == null || expiresAt.isAfter(now) ? "ACTIVE" : "EXPIRED";
     }
 
-    private static UserBrief brief(User u, Instant now) {
+    static UserBrief brief(User u, Instant now) {
         String state = stateOf(u.hasStoredPro() ? PlanCodes.PRO : null, u.getSubscriptionExpiresAt(), now);
         return new UserBrief(u.getId().toString(), u.getPublicId(), u.getName(), u.getEmail(),
                 "ACTIVE".equals(state) ? PlanCodes.PRO : "FREE", state, u.getSubscriptionExpiresAt());
     }
 
-    private static UserBrief brief(UserRow u, UUID fallbackId, Instant now) {
+    static UserBrief brief(UserRow u, UUID fallbackId, Instant now) {
         if (u == null) return new UserBrief(fallbackId.toString(), null, null, null, "FREE", "NONE", null);
         String state = stateOf(u.subscriptionPlan(), u.subscriptionExpiresAt(), now);
         return new UserBrief(u.id().toString(), u.publicId(), u.name(), u.email(),
                 "ACTIVE".equals(state) ? PlanCodes.PRO : "FREE", state, u.subscriptionExpiresAt());
     }
 
-    private static PageRequest pageable(Integer page, Integer size, int max) {
+    static PageRequest pageable(Integer page, Integer size, int max) {
         int p = page == null ? 0 : page;
         int s = size == null ? 20 : size;
         if (p < 0 || p > AdminAnalyticsService.MAX_PAGE) throw AdminAnalyticsService.bad("page is out of range.");
@@ -338,7 +379,7 @@ public class SubscriptionService {
         return PageRequest.of(p, s, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
     }
 
-    private static <T, R> PageOf<R> toPage(Page<T> p, java.util.function.Function<T, R> f) {
+    static <T, R> PageOf<R> toPage(Page<T> p, java.util.function.Function<T, R> f) {
         return new PageOf<>(p.getContent().stream().map(f).toList(), p.getNumber(), p.getSize(),
                 p.getTotalElements(), p.getTotalPages());
     }

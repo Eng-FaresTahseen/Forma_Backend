@@ -60,44 +60,51 @@ class CoachContextBuilderTest {
 
     // ------------------------------------------------------------ fixtures
 
+    /** Built WITHOUT any {@code when(...)}: it is called inside {@code when(profiles...).thenReturn(...)} (nested stubbing is illegal). */
     private Profile profile(String name, double weight, double height, LocalDate birth) {
-        User u = mock(User.class);
-        when(u.getName()).thenReturn(name);
-        Profile p = mock(Profile.class);
-        when(p.getUser()).thenReturn(u);
-        when(p.getGoal()).thenReturn(GoalEnum.LOSE_FAT);
-        when(p.getWeight()).thenReturn(weight);
-        when(p.getHeight()).thenReturn(height);
-        when(p.getBirthDate()).thenReturn(birth);
-        when(p.getDaysPerWeek()).thenReturn(4);
-        when(p.getTargetWeightKg()).thenReturn(null);
-        return p;
+        User u = mock(User.class, inv -> "getName".equals(inv.getMethod().getName()) ? name : RETURNS_DEFAULTS.answer(inv));
+        java.util.Map<String, Object> v = new java.util.HashMap<>();
+        v.put("getUser", u);
+        v.put("getGoal", GoalEnum.LOSE_FAT);
+        v.put("getWeight", weight);
+        v.put("getHeight", height);
+        v.put("getBirthDate", birth);
+        v.put("getDaysPerWeek", 4);
+        v.put("getTargetWeightKg", null);
+        return mock(Profile.class, inv -> v.containsKey(inv.getMethod().getName())
+                ? v.get(inv.getMethod().getName()) : RETURNS_DEFAULTS.answer(inv));
     }
 
     private NutritionGoal goal(int protein, int carbs, int fat, int water) {
-        NutritionGoal g = mock(NutritionGoal.class);
-        when(g.getProteinGrams()).thenReturn(BigDecimal.valueOf(protein));
-        when(g.getCarbsGrams()).thenReturn(BigDecimal.valueOf(carbs));
-        when(g.getFatGrams()).thenReturn(BigDecimal.valueOf(fat));
-        when(g.getWaterMl()).thenReturn(BigDecimal.valueOf(water));
-        return g;
+        // No when(...) here: this helper is called inside other stubbing (nested stubbing is illegal in Mockito).
+        java.util.Map<String, Object> v = new java.util.HashMap<>();
+        v.put("getProteinGrams", BigDecimal.valueOf(protein));
+        v.put("getCarbsGrams", BigDecimal.valueOf(carbs));
+        v.put("getFatGrams", BigDecimal.valueOf(fat));
+        v.put("getWaterMl", BigDecimal.valueOf(water));
+        return mock(NutritionGoal.class, inv -> v.containsKey(inv.getMethod().getName())
+                ? v.get(inv.getMethod().getName()) : RETURNS_DEFAULTS.answer(inv));
     }
 
     private NutritionLog nutritionLog(LocalDate d, int protein, int carbs, int fat, int water) {
-        NutritionLog l = mock(NutritionLog.class);
-        when(l.getLogDate()).thenReturn(d);
-        when(l.getProteinGrams()).thenReturn(BigDecimal.valueOf(protein));
-        when(l.getCarbsGrams()).thenReturn(BigDecimal.valueOf(carbs));
-        when(l.getFatGrams()).thenReturn(BigDecimal.valueOf(fat));
-        when(l.getWaterMl()).thenReturn(BigDecimal.valueOf(water));
-        return l;
+        // No when(...) here: this helper is called inside other stubbing (nested stubbing is illegal in Mockito).
+        java.util.Map<String, Object> v = new java.util.HashMap<>();
+        v.put("getLogDate", d);
+        v.put("getProteinGrams", BigDecimal.valueOf(protein));
+        v.put("getCarbsGrams", BigDecimal.valueOf(carbs));
+        v.put("getFatGrams", BigDecimal.valueOf(fat));
+        v.put("getWaterMl", BigDecimal.valueOf(water));
+        return mock(NutritionLog.class, inv -> v.containsKey(inv.getMethod().getName())
+                ? v.get(inv.getMethod().getName()) : RETURNS_DEFAULTS.answer(inv));
     }
 
     private WeightLog weight(LocalDate d, double kg) {
-        WeightLog w = mock(WeightLog.class);
-        when(w.getLogDate()).thenReturn(d);
-        when(w.getWeightKg()).thenReturn(BigDecimal.valueOf(kg));
-        return w;
+        // No when(...) here: this helper is called inside other stubbing (nested stubbing is illegal in Mockito).
+        java.util.Map<String, Object> v = new java.util.HashMap<>();
+        v.put("getLogDate", d);
+        v.put("getWeightKg", BigDecimal.valueOf(kg));
+        return mock(WeightLog.class, inv -> v.containsKey(inv.getMethod().getName())
+                ? v.get(inv.getMethod().getName()) : RETURNS_DEFAULTS.answer(inv));
     }
 
     private WorkoutLog set(UUID session, Instant at, String day, String exercise, int reps, double kg, Integer secs) {

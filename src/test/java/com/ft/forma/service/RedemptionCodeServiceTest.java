@@ -41,7 +41,7 @@ class RedemptionCodeServiceTest {
     private final RedemptionCodeRepository codes = mock(RedemptionCodeRepository.class);
     private final SubscriptionAuditRepository audits = mock(SubscriptionAuditRepository.class);
     private final SubscriptionService subscriptions = new SubscriptionService(users, mock(SubscriptionRequestRepository.class),
-            audits, mock(AdminQueryRepository.class), Clock.fixed(NOW, ZoneOffset.UTC));
+            LifecycleTestSupport.lifecycle(users, audits, NOW), mock(AdminQueryRepository.class), Clock.fixed(NOW, ZoneOffset.UTC));
     private final RedemptionCodeService service = new RedemptionCodeService(users, codes, subscriptions,
             Clock.fixed(NOW, ZoneOffset.UTC), new SecureRandom());
 

@@ -35,7 +35,8 @@ class SubscriptionServiceTest {
     private final SubscriptionRequestRepository requests = mock(SubscriptionRequestRepository.class);
     private final SubscriptionAuditRepository audits = mock(SubscriptionAuditRepository.class);
     private final AdminQueryRepository queries = mock(AdminQueryRepository.class);
-    private final SubscriptionService service = new SubscriptionService(users, requests, audits, queries,
+    private final SubscriptionLifecycleService lifecycle = LifecycleTestSupport.lifecycle(users, audits, NOW);
+    private final SubscriptionService service = new SubscriptionService(users, requests, lifecycle, queries,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     private final UUID admin = UUID.randomUUID();

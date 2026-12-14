@@ -59,8 +59,15 @@ public final class SubscriptionDtos {
             Instant expiresAt,
             @Min(value = 1, message = "durationDays must be at least 1.")
             @Max(value = 1095, message = "durationDays must be at most 1095.") Integer durationDays,
-            @Size(max = 500, message = "Keep the note under 500 characters.") String note
-    ) {}
+            @Size(max = 500, message = "Keep the note under 500 characters.") String note,
+            /** Optional duplicate-renewal guard for EXTEND: the expiry the admin saw. If it no longer matches, the call is a 409 and nothing changes. */
+            Instant expectedExpiresAt
+    ) {
+        /** Contract before 3C-3C (no guard). */
+        public SubscriptionChangeBody(String action, Instant expiresAt, Integer durationDays, String note) {
+            this(action, expiresAt, durationDays, note, null);
+        }
+    }
 
     /** Safe identity + subscription summary of a user (no hash, tokens or profile data). */
     public record UserBrief(

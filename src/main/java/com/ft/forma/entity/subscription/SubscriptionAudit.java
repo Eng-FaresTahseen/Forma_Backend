@@ -15,7 +15,7 @@ import java.util.UUID;
 })
 public class SubscriptionAudit {
 
-    public enum Action { REQUEST_APPROVED, ACTIVATE, EXTEND, DEACTIVATE, CODE_REDEEMED }
+    public enum Action { REQUEST_APPROVED, ACTIVATE, EXTEND, DEACTIVATE, CODE_REDEEMED, PLAN_CHANGED, EXPIRED }
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -49,6 +49,19 @@ public class SubscriptionAudit {
     @Column(name = "note", length = 500)
     private String note;
 
+    /** 3C-3B (all nullable; rows written before it have none): the term this change created or touched, its interval and price snapshot. */
+    @Column(name = "term_id")
+    private UUID termId;
+
+    @Column(name = "billing_interval", length = 16)
+    private String billingInterval;
+
+    @Column(name = "price_amount", precision = 12, scale = 2)
+    private java.math.BigDecimal priceAmount;
+
+    @Column(name = "price_currency", length = 3)
+    private String priceCurrency;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -70,6 +83,18 @@ public class SubscriptionAudit {
         this.createdAt = createdAt;
     }
 
+    public SubscriptionAudit(UUID userId, UUID actorId, Action action,
+                             String previousPlan, Instant previousExpiresAt,
+                             String newPlan, Instant newExpiresAt,
+                             UUID requestId, String note, Instant createdAt,
+                             UUID termId, String billingInterval, java.math.BigDecimal priceAmount, String priceCurrency) {
+        this(userId, actorId, action, previousPlan, previousExpiresAt, newPlan, newExpiresAt, requestId, note, createdAt);
+        this.termId = termId;
+        this.billingInterval = billingInterval;
+        this.priceAmount = priceAmount;
+        this.priceCurrency = priceCurrency;
+    }
+
     public UUID getId() { return id; }
     public UUID getUserId() { return userId; }
     public UUID getActorId() { return actorId; }
@@ -80,5 +105,9 @@ public class SubscriptionAudit {
     public Instant getNewExpiresAt() { return newExpiresAt; }
     public UUID getRequestId() { return requestId; }
     public String getNote() { return note; }
+    public UUID getTermId() { return termId; }
+    public String getBillingInterval() { return billingInterval; }
+    public java.math.BigDecimal getPriceAmount() { return priceAmount; }
+    public String getPriceCurrency() { return priceCurrency; }
     public Instant getCreatedAt() { return createdAt; }
 }
