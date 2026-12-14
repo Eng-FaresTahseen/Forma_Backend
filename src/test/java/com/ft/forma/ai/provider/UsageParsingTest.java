@@ -26,7 +26,7 @@ class UsageParsingTest {
     }
 
     private static AiResponse openRouter(String body) {
-        return new OpenRouterProvider(new FakeTransport().reply(200, body), "k", "https://o.test/v1", Duration.ofSeconds(5))
+        return new OpenRouterProvider(new FakeTransport().reply(200, body), "k", "https://o.test/v1", Duration.ofSeconds(5), "", "")
                 .generate(REQ, "req-model");
     }
 
