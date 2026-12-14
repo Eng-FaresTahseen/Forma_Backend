@@ -39,6 +39,9 @@ public abstract class OpenAiCompatibleProvider implements AiProvider {
         this.timeout = timeout;
     }
 
+    /** Vendor usage parsing; OpenRouter overrides it to also read its documented cost field. */
+    protected TokenUsage parseUsage(JsonNode root) { return UsageParsers.openAiCompatible(root); }
+
     /** Extra vendor headers (lower-case names). */
     protected Map<String, String> extraHeaders() { return Map.of(); }
 
@@ -134,20 +137,19 @@ public abstract class OpenAiCompatibleProvider implements AiProvider {
             throw new AiProviderException(FailureKind.TRANSIENT, "provider error " + code, code, 0);
         }
 
+        TokenUsage usage = parseUsage(root);
         String text = choice.path("message").path("content").asText("").trim();
         if (text.isEmpty()) {
             String finish = choice.path("finish_reason").asText("");
             if ("content_filter".equals(finish)) {
-                throw new AiProviderException(FailureKind.BLOCKED, "answer blocked");
+                throw new AiProviderException(FailureKind.BLOCKED, "answer blocked", usage);
             }
-            throw new AiProviderException(FailureKind.INVALID_RESPONSE, "empty answer");
+            throw new AiProviderException(FailureKind.INVALID_RESPONSE, "empty answer", usage);
         }
         if ("content_filter".equals(choice.path("finish_reason").asText(""))) {
-            throw new AiProviderException(FailureKind.BLOCKED, "answer blocked");
+            throw new AiProviderException(FailureKind.BLOCKED, "answer blocked", usage);
         }
-        JsonNode usage = root.path("usage");
-        return new AiResponse(text, type, model,
-                usage.path("prompt_tokens").asInt(0), usage.path("completion_tokens").asInt(0), 0);
+        return AiResponse.of(text, type, model, usage);
     }
 
     private static long retryAfter(HttpTransport.Result res) {
