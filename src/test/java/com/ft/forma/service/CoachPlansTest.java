@@ -19,10 +19,10 @@ class CoachPlansTest {
     void premiumGetsMoreThanFree() {
         CoachPlans plans = defaults();
         PlanLimits free = plans.forPlan(UserPlan.FREE);
-        PlanLimits premium = plans.forPlan(UserPlan.PREMIUM);
+        PlanLimits premium = plans.forPlan(UserPlan.PRO);
 
         assertEquals("FREE", free.name());
-        assertEquals("PREMIUM", premium.name());
+        assertEquals("PRO", premium.name());
         assertTrue(premium.dailyMessages() > free.dailyMessages());
         assertTrue(premium.historyTurns() > free.historyTurns());
         assertTrue(premium.maxOutputTokens() > free.maxOutputTokens());
@@ -32,18 +32,18 @@ class CoachPlansTest {
     void defaultLimitsAreTenAndHundredMessagesPerDay() {
         CoachPlans plans = defaults();
         assertEquals(10, plans.forPlan(UserPlan.FREE).dailyMessages());
-        assertEquals(100, plans.forPlan(UserPlan.PREMIUM).dailyMessages());
+        assertEquals(100, plans.forPlan(UserPlan.PRO).dailyMessages());
     }
 
     @Test
     void premiumUsesTheFreeModelUnlessItHasItsOwn() {
-        PlanLimits same = defaults().forPlan(UserPlan.PREMIUM);
+        PlanLimits same = defaults().forPlan(UserPlan.PRO);
         assertEquals("gemini-3.5-flash-lite", same.model());
 
         CoachPlans own = new CoachPlans("gemini-3.5-flash-lite", "", 10, 6, 800,
                 100, 12, 1500, "gemini-3.5-flash", "LOW");
-        assertEquals("gemini-3.5-flash", own.forPlan(UserPlan.PREMIUM).model());
-        assertEquals("LOW", own.forPlan(UserPlan.PREMIUM).thinkingLevel());
+        assertEquals("gemini-3.5-flash", own.forPlan(UserPlan.PRO).model());
+        assertEquals("LOW", own.forPlan(UserPlan.PRO).thinkingLevel());
         assertEquals("gemini-3.5-flash-lite", own.forPlan(UserPlan.FREE).model());
     }
 
@@ -51,7 +51,7 @@ class CoachPlansTest {
     void nonsenseSettingsNeverGoBelowOne() {
         CoachPlans plans = new CoachPlans("", "", 0, -5, 0, 0, 0, 0, "", "");
         assertEquals(1, plans.forPlan(UserPlan.FREE).dailyMessages());
-        assertEquals(1, plans.forPlan(UserPlan.PREMIUM).maxOutputTokens());
+        assertEquals(1, plans.forPlan(UserPlan.PRO).maxOutputTokens());
         assertEquals("gemini-3.5-flash-lite", plans.forPlan(UserPlan.FREE).model());
     }
 }
