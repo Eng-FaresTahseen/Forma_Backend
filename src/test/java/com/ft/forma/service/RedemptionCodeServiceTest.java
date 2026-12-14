@@ -128,11 +128,11 @@ class RedemptionCodeServiceTest {
         RedemptionCode c = storedCode(30, null);
         RedeemResponse r = service.redeem(alice, RAW);
         Instant expected = NOW.plus(30, ChronoUnit.DAYS);
-        assertEquals("PREMIUM", r.plan());
+        assertEquals("PRO", r.plan());
         assertEquals(expected, r.expiresAt());
         assertEquals(30, r.grantedDays());
         assertFalse(r.extended());
-        assertTrue(u.hasStoredPremium());
+        assertTrue(u.hasStoredPro());
         assertEquals(expected, u.getSubscriptionExpiresAt());
         assertEquals(RedemptionCodeStatus.REDEEMED, c.getStatus());
         assertEquals(alice, c.getRedeemedBy());
@@ -143,7 +143,7 @@ class RedemptionCodeServiceTest {
         assertEquals(alice, a.getValue().getUserId());
         assertEquals(alice, a.getValue().getActorId());
         assertEquals("FREE", a.getValue().getPreviousPlan());
-        assertEquals("PREMIUM", a.getValue().getNewPlan());
+        assertEquals("PRO", a.getValue().getNewPlan());
         assertEquals(expected, a.getValue().getNewExpiresAt());
         assertFalse(a.getValue().getNote().contains("ABCD"), "the audit note must not carry the code");
         verify(codes).save(c);
@@ -153,7 +153,7 @@ class RedemptionCodeServiceTest {
     void redeemExtendsFromTheExistingFutureExpiryNeverShortening() {
         User u = user(alice);
         Instant current = NOW.plus(100, ChronoUnit.DAYS);
-        u.grantPremium(current);
+        u.grantPro(current);
         storedCode(30, null);
         RedeemResponse r = service.redeem(alice, RAW);
         assertTrue(r.extended());
@@ -161,14 +161,14 @@ class RedemptionCodeServiceTest {
         assertTrue(u.getSubscriptionExpiresAt().isAfter(current));
         ArgumentCaptor<SubscriptionAudit> a = ArgumentCaptor.forClass(SubscriptionAudit.class);
         verify(audits).save(a.capture());
-        assertEquals("PREMIUM", a.getValue().getPreviousPlan());
+        assertEquals("PRO", a.getValue().getPreviousPlan());
         assertEquals(current, a.getValue().getPreviousExpiresAt());
     }
 
     @Test
     void redeemOnAnExpiredProStartsFromNow() {
         User u = user(alice);
-        u.grantPremium(NOW.minus(5, ChronoUnit.DAYS));
+        u.grantPro(NOW.minus(5, ChronoUnit.DAYS));
         storedCode(7, null);
         RedeemResponse r = service.redeem(alice, RAW);
         assertFalse(r.extended());
@@ -186,7 +186,7 @@ class RedemptionCodeServiceTest {
     void redeemBeforeDeadlineStillInTheFutureWorks() {
         user(alice);
         storedCode(30, NOW.plusSeconds(60));
-        assertEquals("PREMIUM", service.redeem(alice, RAW).plan());
+        assertEquals("PRO", service.redeem(alice, RAW).plan());
     }
 
     // ------------------------------------ redeem: refusals change nothing ------------------------------------
@@ -215,7 +215,7 @@ class RedemptionCodeServiceTest {
 
         for (String m : new String[]{malformed, blank, redeemed, revokedMsg, expired, atDeadline}) assertEquals(unknown, m);
         assertEquals(RedemptionCodeService.INVALID_MESSAGE, unknown);
-        assertFalse(u.hasStoredPremium());
+        assertFalse(u.hasStoredPro());
         verify(audits, never()).save(any());
         verify(users, never()).save(any());
         assertEquals(bob, used.getRedeemedBy(), "a used code is not re-assigned");
@@ -227,9 +227,9 @@ class RedemptionCodeServiceTest {
         User b = user(bob);
         storedCode(30, null);
         service.redeem(alice, RAW);
-        assertTrue(a.hasStoredPremium());
+        assertTrue(a.hasStoredPro());
         status(400, () -> service.redeem(bob, RAW));
-        assertFalse(b.hasStoredPremium());
+        assertFalse(b.hasStoredPro());
         assertNull(b.getSubscriptionExpiresAt());
         verify(audits, times(1)).save(any());
         // the same user replaying is refused as well
@@ -240,7 +240,7 @@ class RedemptionCodeServiceTest {
     @Test
     void activeProWithoutAnExpiryRefusesWithoutConsumingTheCode() {
         User u = user(alice);
-        u.grantPremium(null);
+        u.grantPro(null);
         RedemptionCode c = storedCode(30, null);
         status(409, () -> service.redeem(alice, RAW));
         assertEquals(RedemptionCodeStatus.ACTIVE, c.getStatus(), "the code must stay usable");
@@ -253,7 +253,7 @@ class RedemptionCodeServiceTest {
     void resultBeyondTheFiveYearLimitRefusesWithoutConsumingTheCode() {
         User u = user(alice);
         Instant current = NOW.plus(1800, ChronoUnit.DAYS);
-        u.grantPremium(current);
+        u.grantPro(current);
         RedemptionCode c = storedCode(1000, null);
         status(409, () -> service.redeem(alice, RAW));
         assertEquals(current, u.getSubscriptionExpiresAt());
