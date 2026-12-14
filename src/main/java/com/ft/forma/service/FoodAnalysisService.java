@@ -63,7 +63,7 @@ public class FoodAnalysisService {
     static final int MAX_NOTE_CHARS = 300;
     private static final int RAW_ECHO_CHARS = 4000;
 
-    static final String FREE_DENIED = "Food photo analysis is a Premium feature.";
+    static final String FREE_DENIED = "Food photo analysis is a Forma Pro feature.";
     static final String UNAVAILABLE = "Food photo analysis is not available right now.";
     static final String BUSY = "The coach is busy. Please try again in a moment.";
     static final String COULD_NOT_ANALYSE = "We could not analyse that photo. Try a clearer, closer photo of the meal.";
@@ -183,7 +183,7 @@ public class FoodAnalysisService {
                 case BUSY, OVERLOADED -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, BUSY);
                 case TOO_MANY_REQUESTS ->
                         new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, CoachService.TOO_MANY_IN_FLIGHT);
-                case NOT_CONFIGURED, MISCONFIGURED -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, UNAVAILABLE);
+                case NOT_CONFIGURED, MISCONFIGURED, BUDGET_EXHAUSTED -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, UNAVAILABLE);
                 case FAILED -> new ResponseStatusException(HttpStatus.BAD_GATEWAY, COULD_NOT_ANALYSE);
             };
         }
