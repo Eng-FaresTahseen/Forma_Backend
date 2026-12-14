@@ -58,7 +58,7 @@ class CoachServiceTest {
 
     @Test
     void theRequestUsesThePlansTokenAndHistoryLimits() {
-        userOnPlan(UserPlan.PREMIUM);
+        userOnPlan(UserPlan.PRO);
         when(quota.consume(userId)).thenReturn(1);
         when(router.generate(any(), any())).thenReturn(
                 new AiResponse("ok", AiProviderType.GEMINI, "m", 0, 0, 1));
@@ -69,7 +69,7 @@ class CoachServiceTest {
         verify(router).generate(ctxCaptor.capture(), captor.capture());
         assertEquals(1500, captor.getValue().maxOutputTokens());
         assertEquals(AiCapability.TEXT, captor.getValue().capability());
-        assertEquals(UserPlan.PREMIUM, ctxCaptor.getValue().plan());
+        assertEquals(UserPlan.PRO, ctxCaptor.getValue().plan());
         assertEquals("COACH_CHAT", ctxCaptor.getValue().feature());
         assertTrue(captor.getValue().systemPrompt().contains("PROFILE: x"));
     }
@@ -87,7 +87,7 @@ class CoachServiceTest {
 
     @Test
     void premiumHasItsOwnHigherLimit() {
-        userOnPlan(UserPlan.PREMIUM);
+        userOnPlan(UserPlan.PRO);
         when(quota.consume(userId)).thenReturn(50);
         when(router.generate(any(), any())).thenReturn(
                 new AiResponse("ok", AiProviderType.GEMINI, "m", 0, 0, 1));
