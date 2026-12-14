@@ -67,7 +67,7 @@ class AdminAnalyticsServiceTest {
     @Test
     void validAiQueryUsesUppercasedFilters() {
         service.ai(null, null, "gemini", "gemini-x/y:free", "premium", null, "vision", false, "rate_limited");
-        verify(queries).aiTotals(argThat(f -> "GEMINI".equals(f.provider()) && "PREMIUM".equals(f.plan())
+        verify(queries).aiTotals(argThat(f -> "GEMINI".equals(f.provider()) && "PRO".equals(f.plan())
                 && "VISION".equals(f.capability()) && "RATE_LIMITED".equals(f.failureKind())
                 && "gemini-x/y:free".equals(f.model()) && Boolean.FALSE.equals(f.success())));
     }
