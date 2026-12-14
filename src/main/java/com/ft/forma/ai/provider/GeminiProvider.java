@@ -180,8 +180,9 @@ public class GeminiProvider implements AiProvider {
         } catch (IOException e) {
             throw new AiProviderException(FailureKind.INVALID_RESPONSE, "unreadable Gemini answer");
         }
+        TokenUsage usage = UsageParsers.gemini(root);
         if (root.path("promptFeedback").hasNonNull("blockReason")) {
-            throw new AiProviderException(FailureKind.BLOCKED, "prompt blocked");
+            throw new AiProviderException(FailureKind.BLOCKED, "prompt blocked", usage);
         }
         JsonNode candidate = root.path("candidates").path(0);
         StringBuilder reply = new StringBuilder();
@@ -194,12 +195,10 @@ public class GeminiProvider implements AiProvider {
             String finish = candidate.path("finishReason").asText("");
             log.warn("Gemini returned no text (finishReason={})", finish);
             if ("SAFETY".equals(finish) || "PROHIBITED_CONTENT".equals(finish)) {
-                throw new AiProviderException(FailureKind.BLOCKED, "answer blocked");
+                throw new AiProviderException(FailureKind.BLOCKED, "answer blocked", usage);
             }
-            throw new AiProviderException(FailureKind.INVALID_RESPONSE, "empty Gemini answer");
+            throw new AiProviderException(FailureKind.INVALID_RESPONSE, "empty Gemini answer", usage);
         }
-        JsonNode usage = root.path("usageMetadata");
-        return new AiResponse(text, AiProviderType.GEMINI, model,
-                usage.path("promptTokenCount").asInt(0), usage.path("candidatesTokenCount").asInt(0), 0);
+        return AiResponse.of(text, AiProviderType.GEMINI, model, usage);
     }
 }
