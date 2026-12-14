@@ -1,8 +1,8 @@
 package com.ft.forma.entity.identity;
 
 /**
- * What a user may do in the application. Separate from {@link UserPlan} (FREE / PREMIUM):
- * a Premium user is NOT an administrator and an administrator is not automatically Premium.
+ * What a user may do in the application. Separate from {@link UserPlan} (FREE / PRO):
+ * a Pro user is NOT an administrator and an administrator is not automatically Pro.
  * Stored as text in users.role. Spring authority = ROLE_ + name().
  */
 public enum UserRole {
