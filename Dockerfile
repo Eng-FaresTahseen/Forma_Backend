@@ -14,8 +14,6 @@ WORKDIR /app
 
 COPY --from=build /app/target/*.jar app.jar
 
-ENV PORT=80
+EXPOSE 8080
 
-EXPOSE 80
-
-CMD ["sh", "-c", "java -Dserver.port=${PORT:-80} -jar app.jar"]
+CMD ["sh", "-c", "java -Dserver.port=${PORT:-8080} -Dserver.address=0.0.0.0 -jar app.jar"]
