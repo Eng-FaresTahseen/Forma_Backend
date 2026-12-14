@@ -11,7 +11,6 @@ import com.ft.forma.repository.common.AiJobRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Primary;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Clock;
@@ -52,8 +51,8 @@ public class AiSchedulerConfig {
         return new PostgresTicketStore(repository, txManager, settings);
     }
 
+    /** 3C-2E: no longer @Primary; the quota-enforcing gateway (AiQuotaConfig) wraps it and is the @Primary AiGateway. */
     @Bean
-    @Primary
     public AiGateway scheduledAiGateway(AiRouter router, TicketStore store, AiSchedulerSettings settings) {
         // A random id per process: tickets are only ever executed by the process that created them.
         return new ScheduledAiGateway(router, store, settings, UUID.randomUUID().toString(),
