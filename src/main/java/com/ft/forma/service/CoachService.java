@@ -30,7 +30,7 @@ import java.util.UUID;
  * - It knows nothing about vendors, URLs, keys or JSON: it builds a vendor-neutral
  *   {@link AiRequest} and hands it to the {@link AiRouter}, which picks the provider/model
  *   (Groq, OpenRouter, Gemini), falls back on rate limits and records usage.
- * - Every user has a daily message allowance that depends on their plan (FREE / PREMIUM).
+ * - Every user has a daily message allowance that depends on their plan (FREE / PRO).
  *   A message is reserved before the call and given back if the call fails.
  * - The app keeps the chat on the phone and sends the new message plus the last few turns,
  *   so every call is stateless: the context (profile, plan, recent workouts) is rebuilt from
@@ -60,7 +60,11 @@ public class CoachService {
             - Write plain text only: no markdown, no asterisks, no # headings, no tables.
               For a list, put each item on its own line starting with "- ".
             - Reply in the language the user writes in.
-            - Ground advice in their actual plan, targets and recent workouts when relevant.
+            - Ground advice in their actual plan, targets, logs and recent workouts when relevant.
+            - The context is read from the app's database just now and is newer than anything said earlier in the chat.
+              Use their first name now and then, not in every message.
+              Do not ask for details the context already has (weight, goal, plan, logs).
+              Anything marked unknown, not recorded or unavailable is NOT zero: say you do not have it and never invent it.
             - If the context lacks something you need (for example no plan yet), say so and give general guidance.
             - You are not a doctor. For pain, injury, illness or eating-disorder signs, tell them to see a professional.
             - Stay on fitness, training, nutrition, recovery and motivation. Politely decline other topics.
@@ -131,8 +135,8 @@ public class CoachService {
 
     private String limitMessage(UserPlan plan) {
         PlanLimits free = plans.forPlan(UserPlan.FREE);
-        PlanLimits premium = plans.forPlan(UserPlan.PREMIUM);
-        if (plan == UserPlan.PREMIUM) {
+        PlanLimits premium = plans.forPlan(UserPlan.PRO);
+        if (plan == UserPlan.PRO) {
             return "You have used all " + premium.dailyMessages()
                     + " coach messages for today. They reset tomorrow.";
         }
@@ -161,7 +165,7 @@ public class CoachService {
             throw switch (e.reason()) {
                 case BUSY, OVERLOADED -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, BUSY);
                 case TOO_MANY_REQUESTS -> new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, TOO_MANY_IN_FLIGHT);
-                case NOT_CONFIGURED, MISCONFIGURED ->
+                case NOT_CONFIGURED, MISCONFIGURED, BUDGET_EXHAUSTED ->
                         new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, UNAVAILABLE);
                 case FAILED -> new ResponseStatusException(HttpStatus.BAD_GATEWAY, COULD_NOT_ANSWER);
             };

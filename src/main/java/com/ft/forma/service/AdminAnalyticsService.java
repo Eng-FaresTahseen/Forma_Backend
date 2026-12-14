@@ -2,6 +2,7 @@ package com.ft.forma.service;
 
 import com.ft.forma.dto.AdminAnalyticsDtos.*;
 import com.ft.forma.dto.SubscriptionDtos.AuditView;
+import com.ft.forma.entity.identity.PlanCodes;
 import com.ft.forma.repository.admin.AdminQueryRepository;
 import com.ft.forma.repository.admin.AdminQueryRepository.*;
 import com.ft.forma.repository.subscription.SubscriptionAuditRepository;
@@ -103,7 +104,7 @@ public class AdminAnalyticsService {
     public AiAnalytics ai(LocalDate from, LocalDate to, String provider, String model, String plan,
                           String feature, String capability, Boolean success, String failureKind) {
         Window w = window(from, to, DEFAULT_DAYS, MAX_DAYS);
-        String planV = upperEnum(plan, "plan", Set.of("FREE", "PREMIUM"));
+        String planV = planFilter(plan);
         String capV = upperEnum(capability, "capability", Set.of("TEXT", "VISION"));
         AiFilter f = new AiFilter(w.from(), w.toExclusive(), null,
                 token(provider, "provider", true), token(model, "model", false), planV,
@@ -159,7 +160,7 @@ public class AdminAnalyticsService {
             throw bad("registeredFrom must not be after registeredTo.");
         }
         UserFilter f = new UserFilter(query,
-                upperEnum(plan, "plan", Set.of("FREE", "PREMIUM")),
+                planFilter(plan),
                 upperEnum(subscription, "subscription", Set.of("ACTIVE", "EXPIRED", "NONE")),
                 upperEnum(role, "role", Set.of("USER", "ADMIN")),
                 registeredFrom == null ? null : registeredFrom.atStartOfDay().toInstant(ZoneOffset.UTC),
@@ -201,9 +202,15 @@ public class AdminAnalyticsService {
 
     static AdminUserSummary summary(UserRow u, Instant now) {
         String state = SubscriptionService.stateOf(u.subscriptionPlan(), u.subscriptionExpiresAt(), now);
-        String plan = "ACTIVE".equals(state) ? "PREMIUM" : "FREE";
+        String plan = "ACTIVE".equals(state) ? PlanCodes.PRO : "FREE";
         return new AdminUserSummary(u.id().toString(), u.publicId(), u.name(), u.email(),
                 u.role() == null ? "USER" : u.role(), plan, state, u.subscriptionExpiresAt(), u.createdAt());
+    }
+
+    /** FREE or PRO; the legacy spelling PREMIUM is still accepted as an alias of PRO. */
+    private static String planFilter(String plan) {
+        String v = upperEnum(plan, "plan", Set.of("FREE", "PRO", "PREMIUM"));
+        return PlanCodes.normalize(v);
     }
 
     private static String upperEnum(String v, String name, Set<String> allowed) {

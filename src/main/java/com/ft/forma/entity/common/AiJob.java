@@ -35,7 +35,7 @@ public class AiJob {
     @Column(name = "user_id", nullable = false)
     private UUID userId;
 
-    /** FREE or PREMIUM at enqueue time. */
+    /** FREE or PRO at enqueue time. */
     @Column(name = "plan", length = 16, nullable = false)
     private String plan;
 
@@ -47,7 +47,7 @@ public class AiJob {
     @Column(name = "capability", length = 16, nullable = false)
     private String capability;
 
-    /** Head start used by the queue order (PREMIUM > 0, FREE 0). */
+    /** Head start used by the queue order (PRO > 0, FREE 0). */
     @Column(name = "priority_boost_seconds", nullable = false)
     private int priorityBoostSeconds;
 

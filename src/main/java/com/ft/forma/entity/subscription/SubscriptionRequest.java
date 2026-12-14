@@ -6,7 +6,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * A user's request for Forma Pro (internal plan PREMIUM). Reviewed manually by an administrator;
+ * A user's request for Forma Pro (internal plan code PRO, formerly PREMIUM). Reviewed manually by an administrator;
  * there is no payment. Plain UUID columns (no JPA relations) so list queries never trigger lazy loads.
  * The "one PENDING request per user" rule is enforced by a partial unique index in
  * db/migrations/006_admin_subscriptions.sql and, before that, by SubscriptionService under a user-row lock.
@@ -26,7 +26,7 @@ public class SubscriptionRequest {
     private UUID userId;
 
     @Column(name = "requested_plan", nullable = false, length = 16)
-    private String requestedPlan = "PREMIUM";
+    private String requestedPlan = "PRO";
 
     @Column(name = "message", length = 500)
     private String message;

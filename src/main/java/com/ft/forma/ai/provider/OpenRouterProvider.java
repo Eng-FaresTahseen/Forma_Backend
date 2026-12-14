@@ -1,7 +1,9 @@
 package com.ft.forma.ai.provider;
 
 import com.ft.forma.ai.AiProviderType;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.ft.forma.ai.HttpTransport;
+import com.ft.forma.ai.TokenUsage;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -27,4 +29,7 @@ public class OpenRouterProvider extends OpenAiCompatibleProvider {
         if (!title.isEmpty()) h.put("x-title", title);
         return h;
     }
+
+    @Override
+    protected TokenUsage parseUsage(JsonNode root) { return UsageParsers.openRouter(root); }
 }

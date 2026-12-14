@@ -47,7 +47,7 @@ public class ImageQuotaService {
     }
 
     public int dailyLimit(UserPlan plan) {
-        return plan == UserPlan.PREMIUM ? premiumDaily : freeDaily;
+        return plan == UserPlan.PRO ? premiumDaily : freeDaily;
     }
 
     private LocalDate today() {

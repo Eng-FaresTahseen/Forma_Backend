@@ -1,11 +1,15 @@
 package com.ft.forma.exception;
 
 import com.ft.forma.dto.ErrorResponse;
+import com.ft.forma.security.CurrentUser;
+import com.ft.forma.service.AiQuotaException;
+import com.ft.forma.service.AiQuotaUsageService;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 
 import org.slf4j.Logger;
+import org.springframework.beans.factory.ObjectProvider;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -36,6 +40,12 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    private final ObjectProvider<AiQuotaUsageService> quotaUsageProvider;
+
+    public GlobalExceptionHandler(ObjectProvider<AiQuotaUsageService> quotaUsageProvider) {
+        this.quotaUsageProvider = quotaUsageProvider;
+    }
+
     private static final String CHECK_INFO = "Please check the information and try again.";
 
     @ExceptionHandler(ResponseStatusException.class)
@@ -52,6 +62,50 @@ public class GlobalExceptionHandler {
      * future method-security annotation) must be a 403 in the usual shape, not fall into the generic 500.
      * Route-level checks (/api/admin/**) answer earlier, in SecurityConfig, with the same status.
      */
+    /**
+     * 3C-2E: a monthly AI entitlement refusal (raised BEFORE any provider call). Same body shape as every other error plus a
+     * stable {@code code} the app can switch on: AI_FEATURE_DISABLED (403), AI_QUOTA_EXHAUSTED (429; tokens or the internal
+     * budget, never distinguished or priced), AI_UNAVAILABLE (503). Messages never mention providers, prices or money.
+     */
+    @ExceptionHandler(AiQuotaException.class)
+    public ResponseEntity<ErrorResponse> handleAiQuota(AiQuotaException ex) {
+        HttpStatus status;
+        String code;
+        String message;
+        switch (ex.reason()) {
+            case FEATURE_DISABLED, PLAN_NOT_ENTITLED -> {
+                status = HttpStatus.FORBIDDEN;
+                code = "AI_FEATURE_DISABLED";
+                message = "This feature is not included in your plan.";
+            }
+            case TOKENS_EXHAUSTED, COST_EXHAUSTED -> {
+                status = HttpStatus.TOO_MANY_REQUESTS;
+                code = "AI_QUOTA_EXHAUSTED";
+                message = "You have used your AI allowance for this month. It resets at the start of next month.";
+            }
+            case USER_NOT_FOUND -> {
+                status = HttpStatus.UNAUTHORIZED;
+                code = "AI_UNAUTHORIZED";
+                message = "Please log in again.";
+            }
+            default -> {
+                log.error("AI quota error: {}", ex.reason());
+                status = HttpStatus.SERVICE_UNAVAILABLE;
+                code = "AI_UNAVAILABLE";
+                message = "The coach is not available right now.";
+            }
+        }
+        Object usage = null;
+        if (status == HttpStatus.TOO_MANY_REQUESTS || status == HttpStatus.FORBIDDEN) {
+            try { // safe, best-effort: the caller's own monthly numbers (resolved from the authenticated user)
+                usage = quotaUsageProvider == null ? null : quotaUsageProvider.getIfAvailable() == null ? null
+                        : quotaUsageProvider.getIfAvailable().currentMonth(CurrentUser.id()).orElse(null);
+            } catch (RuntimeException ignored) { }
+        }
+        return ResponseEntity.status(status)
+                .body(new ErrorResponse(status.value(), status.name(), message, null, code, usage));
+    }
+
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex) {
         return build(HttpStatus.FORBIDDEN, defaultMessage(HttpStatus.FORBIDDEN), null);

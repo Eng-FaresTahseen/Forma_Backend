@@ -45,7 +45,7 @@ public final class CoachDtos {
     ) {}
 
     /**
-     * reply + what is left of today's allowance (plan = "FREE" or "PREMIUM").
+     * reply + what is left of today's allowance (plan = "FREE" or "PRO").
      * reply, plan, remaining and dailyLimit are the original fields and never change meaning.
      * New: conversationId / messageId (null when nothing was saved), type (the discriminator) and
      * data (null for TEXT, otherwise the structured payload that matches type). For structured
@@ -67,6 +67,61 @@ public final class CoachDtos {
         }
     }
 
-    /** GET /api/coach/usage: the same numbers without sending a message. */
-    public record UsageResponse(String plan, int remaining, int dailyLimit) {}
+    /**
+     * GET /api/coach/usage: the daily message numbers (unchanged) plus, since 3C-2E, {@code monthly}: the caller's CURRENT
+     * calendar-month AI token allowance. {@code monthly} is null only when it could not be computed (never breaks the rest).
+     */
+    public record UsageResponse(String plan, int remaining, int dailyLimit, TokenUsageSummary tokens, MonthlyUsage monthly) {
+        /** The 3B-1 four-field shape (no monthly block). */
+        public UsageResponse(String plan, int remaining, int dailyLimit, TokenUsageSummary tokens) {
+            this(plan, remaining, dailyLimit, tokens, null);
+        }
+
+        /** The original three-field shape (tokens omitted). */
+        public UsageResponse(String plan, int remaining, int dailyLimit) {
+            this(plan, remaining, dailyLimit, null, null);
+        }
+    }
+
+    /**
+     * 3C-2E: the caller's own monthly AI allowance. Token numbers only: never money, prices, provider data or other users.
+     * {@code tokenUsagePercent} = totalTokens / monthlyTokenLimit x 100, clamped to 0..100 (0 when there is no limit).
+     * {@code remainingTokens} = max(0, limit - totalTokens), null when there is no usable entitlement.
+     * {@code quotaExhausted} = the token allowance OR the plan's internal monthly budget is used up (the budget itself is
+     * never shown). {@code features}: COACH / WORKOUT_PLAN / NUTRITION_PLAN / FOOD_IMAGE -> DISABLED | LIMITED | ENABLED.
+     */
+    public record MonthlyUsage(
+            String planCode,
+            String planDisplayName,
+            java.time.Instant periodStart,
+            java.time.Instant periodEnd,
+            long inputTokens,
+            long outputTokens,
+            long totalTokens,
+            Long monthlyTokenLimit,
+            Long remainingTokens,
+            double tokenUsagePercent,
+            boolean tokensExhausted,
+            boolean quotaExhausted,
+            java.util.Map<String, String> features
+    ) {}
+
+    /**
+     * 3B-1: the caller's own provider-reported token totals for the same period as the daily
+     * message allowance (today in coach.quota-timezone). Informational only: remaining/dailyLimit
+     * are still MESSAGE counts, and nothing here is a token quota or a percentage. Totals include
+     * every AI feature and every provider attempt (retries/fallbacks) with ACTUAL usage;
+     * attempts without a complete provider-reported count are only counted in
+     * {@code attemptsWithoutActualUsage}, never estimated.
+     */
+    public record TokenUsageSummary(
+            String period,
+            java.time.Instant periodStart,
+            java.time.Instant periodEnd,
+            long inputTokens,
+            long outputTokens,
+            long totalTokens,
+            long attemptsWithActualUsage,
+            long attemptsWithoutActualUsage
+    ) {}
 }

@@ -9,14 +9,14 @@ import java.time.Duration;
  * @param enabled                 false = bypass the scheduler completely (emergency switch)
  * @param maxConcurrent           global in-flight provider operations across ALL instances
  * @param maxQueueDepth           global QUEUED tickets; beyond it new requests get 503
- * @param maxFreeQueueDepth       QUEUED tickets FREE users may hold; the rest of the queue is kept for PREMIUM
+ * @param maxFreeQueueDepth       QUEUED tickets FREE users may hold; the rest of the queue is kept for PRO
  * @param maxActivePerUser        QUEUED+GRANTED+RUNNING tickets one user may hold; beyond it 429
  * @param maxWait                 longest a caller waits for a slot (user-facing operations)
  * @param summaryMaxWait          longest a conversation summary waits (it is best effort, retried later)
  * @param pollInterval            how often a waiting caller checks its ticket (jittered)
  * @param grantLease              how long a granted slot may stay unstarted before it is reclaimed
  * @param executionLease          how long a started slot is held before it is reclaimed (must exceed the router budget)
- * @param premiumHeadStartSeconds a PREMIUM ticket is ranked as if it had already waited this long
+ * @param premiumHeadStartSeconds a PRO ticket is ranked as if it had already waited this long
  * @param retention               finished tickets are deleted after this long
  */
 public record AiSchedulerSettings(
