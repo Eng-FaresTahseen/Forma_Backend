@@ -46,7 +46,7 @@ public class CoachPlans {
                 baseModel, baseThinking);
 
         // Premium falls back to the free model/thinking unless it has its own.
-        this.premium = new PlanLimits("PREMIUM",
+        this.premium = new PlanLimits("PRO",
                 atLeast1(premiumDaily), atLeast1(premiumHistory), atLeast1(premiumTokens),
                 orDefault(premiumModel, baseModel),
                 clean(premiumThinking).isEmpty() ? baseThinking : clean(premiumThinking));
@@ -55,8 +55,8 @@ public class CoachPlans {
         if (premium.dailyMessages() <= free.dailyMessages()
                 || premium.historyTurns() < free.historyTurns()
                 || premium.maxOutputTokens() < free.maxOutputTokens()) {
-            log.warn("PREMIUM is not better than FREE (messages/day {} vs {}, history turns {} vs {}, "
-                            + "max output tokens {} vs {}). Check the COACH_PREMIUM_* and COACH_FREE_* settings.",
+            log.warn("PRO is not better than FREE (messages/day {} vs {}, history turns {} vs {}, "
+                            + "max output tokens {} vs {}). Check the COACH_PRO_* (or legacy COACH_PREMIUM_*) and COACH_FREE_* settings.",
                     premium.dailyMessages(), free.dailyMessages(),
                     premium.historyTurns(), free.historyTurns(),
                     premium.maxOutputTokens(), free.maxOutputTokens());
@@ -64,7 +64,7 @@ public class CoachPlans {
     }
 
     public PlanLimits forPlan(UserPlan plan) {
-        return plan == UserPlan.PREMIUM ? premium : free;
+        return plan == UserPlan.PRO ? premium : free;
     }
 
     private static String clean(String s) {
