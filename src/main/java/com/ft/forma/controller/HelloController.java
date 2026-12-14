@@ -8,7 +8,7 @@ public class HelloController {
 
     @GetMapping(value = "/" , produces = "text/html")
     public String index(){
-        return "<b>Don't worry , I am working</b>";
+        return "<h1 style='color:green; text-align: center;'>Don't worry , I am working</h1>";
     }
 
 }
