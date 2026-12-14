@@ -1,5 +1,6 @@
 package com.ft.forma.ai;
 
+import com.ft.forma.ai.spend.SpendGuard;
 import com.ft.forma.entity.identity.UserPlan;
 
 import java.time.Clock;
@@ -22,6 +23,11 @@ import java.util.UUID;
  *  4. at most maxCandidateAttempts candidates are tried and the whole call stays inside
  *     totalBudget so it ends before a platform timeout.
  *
+ * 3B-3: before EVERY provider attempt (each fallback and each transient retry) the {@link SpendGuard}
+ * must admit it; a denied candidate is skipped without a provider call and without using one of the
+ * maxCandidateAttempts. A 429 that carries Retry-After puts the model on a hard rest: it is not called
+ * again until the provider's own time has passed.
+ *
  * Every attempt is reported to the {@link AiUsageRecorder}.
  * No Spring or HTTP here: pure logic, unit-tested with fake providers and a fake clock.
  */
@@ -43,7 +49,19 @@ public final class AiRouter implements AiGateway {
         }
     }
 
-    public record CallContext(UUID userId, UserPlan plan, String feature) {}
+    /**
+     * Who/what an AI call is for. {@code operationId} is optional (3C-2E): a caller that must correlate the call with a quota
+     * reservation supplies the id of the logical operation up front; otherwise the router generates one, as before.
+     */
+    public record CallContext(UUID userId, UserPlan plan, String feature, UUID operationId) {
+        public CallContext(UUID userId, UserPlan plan, String feature) {
+            this(userId, plan, feature, null);
+        }
+
+        public CallContext withOperationId(UUID id) {
+            return new CallContext(userId, plan, feature, id);
+        }
+    }
 
     private final Map<AiProviderType, AiProvider> providers = new EnumMap<>(AiProviderType.class);
     private final RoutingTable table;
@@ -51,9 +69,17 @@ public final class AiRouter implements AiGateway {
     private final Settings settings;
     private final AiUsageRecorder recorder;
     private final Clock clock;
+    private final SpendGuard guard;
 
+    /** Pre-3B-3 shape: no spend guard (every attempt is admitted). */
     public AiRouter(List<AiProvider> providerList, RoutingTable table, ProviderHealthTracker health,
                     Settings settings, AiUsageRecorder recorder, Clock clock) {
+        this(providerList, table, health, settings, recorder, clock, SpendGuard.NOOP);
+    }
+
+    public AiRouter(List<AiProvider> providerList, RoutingTable table, ProviderHealthTracker health,
+                    Settings settings, AiUsageRecorder recorder, Clock clock, SpendGuard guard) {
+        this.guard = guard == null ? SpendGuard.NOOP : guard;
         for (AiProvider p : providerList) providers.put(p.type(), p);
         this.table = table;
         this.health = health;
@@ -88,34 +114,58 @@ public final class AiRouter implements AiGateway {
         }
 
         long deadline = clock.millis() + settings.totalBudget().toMillis();
+        UUID operationId = ctx.operationId() != null ? ctx.operationId() : UUID.randomUUID(); // one logical AI call; all its attempts share it
+        int attemptSeq = 0;                   // 1-based, counts every provider call incl. retries
         boolean sawRateLimit = false;
         boolean sawOther = false;
+        boolean sawDenied = false;      // 3B-3: at least one candidate was refused by the spend guard
         int authFailures = 0;
         int attempts = 0;
 
         for (ModelSpec spec : order) {
             if (attempts >= settings.maxCandidateAttempts() || clock.millis() >= deadline) break;
-            attempts++;
+            if (health.isHardResting(spec)) { // the provider said "not before X": never call it earlier
+                sawRateLimit = true;
+                continue;
+            }
             AiProvider provider = providers.get(spec.provider());
+            boolean counted = false;
             int tries = 0;
 
             while (true) {
+                int seq = attemptSeq + 1;
+                // Guard EVERY provider call (fallbacks and transient retries alike), not once per logical request.
+                SpendGuard.Admission admission = guard.admit(new SpendGuard.AdmitCommand(operationId, seq, ctx.plan(), spec.provider(),
+                        spec.model(), request, sawRateLimit, Instant.ofEpochMilli(clock.millis())));
+                if (!admission.granted()) { // no provider call: nothing to account, the attempt number is not consumed
+                    sawDenied = true;
+                    break;
+                }
+                SpendGuard.Reservation reservation = admission.reservation();
+                attemptSeq = seq;
+                if (!counted) {
+                    attempts++;
+                    counted = true;
+                }
+
                 long t0 = clock.millis();
                 try {
                     AiResponse r = provider.generate(request, spec.model());
                     long latency = clock.millis() - t0;
-                    report(ctx, request, spec, true, null, r.inputTokens(), r.outputTokens(), latency);
+                    report(ctx, request, spec, true, null, r.usage(), latency, operationId, seq);
+                    guard.settle(reservation, true, r.usage(), Instant.ofEpochMilli(clock.millis()));
                     return r.withLatency(latency);
                 } catch (AiProviderException e) {
                     long latency = clock.millis() - t0;
-                    report(ctx, request, spec, false, e.kind(), 0, 0, latency);
+                    report(ctx, request, spec, false, e.kind(), e.usage(), latency, operationId, seq);
+                    guard.settle(reservation, false, e.usage(), Instant.ofEpochMilli(clock.millis()));
                     FailureKind kind = e.kind();
 
                     if (kind == FailureKind.BLOCKED) throw e; // content refusal: do not shop around
 
                     if (kind == FailureKind.TRANSIENT && tries++ < settings.transientRetries()
                             && clock.millis() < deadline) {
-                        continue; // one quick retry of the same model
+                        continue; // one quick retry of the same model (guarded again at the top of the loop)
                     }
 
                     switch (kind) {
@@ -124,8 +174,10 @@ public final class AiRouter implements AiGateway {
                             if (e.retryAfterSeconds() > 0) {
                                 Duration hint = Duration.ofSeconds(e.retryAfterSeconds());
                                 if (hint.compareTo(rest) > 0) rest = hint;
+                                health.markRateLimitedHard(spec, rest); // provider-supplied: honour it strictly
+                            } else {
+                                health.markRateLimited(spec, rest);
                             }
-                            health.markRateLimited(spec, rest);
                             sawRateLimit = true;
                         }
                         case AUTH -> {
@@ -142,12 +194,20 @@ public final class AiRouter implements AiGateway {
                         }
                     }
                     break; // next candidate
+                } catch (RuntimeException unexpected) {
+                    // Not a classified provider failure: the call may have been billed. Never leave the reservation open.
+                    guard.abandon(reservation, Instant.ofEpochMilli(clock.millis()));
+                    throw unexpected;
                 }
             }
         }
 
         if (sawRateLimit) {
             throw new AiUnavailableException(AiUnavailableException.Reason.BUSY, "All AI models are busy");
+        }
+        if (sawDenied) {
+            throw new AiUnavailableException(AiUnavailableException.Reason.BUDGET_EXHAUSTED,
+                    "No AI model is currently allowed to run");
         }
         if (authFailures > 0 && !sawOther) {
             throw new AiUnavailableException(AiUnavailableException.Reason.MISCONFIGURED,
@@ -168,11 +228,12 @@ public final class AiRouter implements AiGateway {
     }
 
     private void report(CallContext ctx, AiRequest req, ModelSpec spec, boolean ok, FailureKind failure,
-                        int in, int out, long latency) {
+                        TokenUsage usage, long latency, UUID operationId, int seq) {
         try {
             recorder.record(new AiUsageRecorder.UsageRecord(
                     ctx.userId(), ctx.plan(), ctx.feature(), spec.provider(), spec.model(),
-                    req.capability(), ok, failure, in, out, latency, Instant.ofEpochMilli(clock.millis())));
+                    req.capability(), ok, failure, usage, latency, Instant.ofEpochMilli(clock.millis()),
+                    operationId, seq));
         } catch (RuntimeException ignored) {
             // usage tracking must never break an answer
         }
