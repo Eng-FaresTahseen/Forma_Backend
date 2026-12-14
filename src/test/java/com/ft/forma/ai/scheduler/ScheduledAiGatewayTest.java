@@ -86,7 +86,7 @@ class ScheduledAiGatewayTest {
         when(router.generate(any(), any())).thenThrow(boom);
 
         AiUnavailableException e = assertThrows(AiUnavailableException.class,
-                () -> gateway(s, store).generate(ctx(UUID.randomUUID(), UserPlan.PREMIUM, "COACH_CHAT"), request()));
+                () -> gateway(s, store).generate(ctx(UUID.randomUUID(), UserPlan.PRO, "COACH_CHAT"), request()));
 
         assertSame(boom, e); // the router's own reason survives: the service layer maps it as before
         assertEquals(AiJobStatus.FAILED, store.only().status);
@@ -113,7 +113,7 @@ class ScheduledAiGatewayTest {
     void aWaitingRequestRunsAsSoonAsTheSlotIsFreed() {
         AiSchedulerSettings s = settings(1, 10, 8, 3, 20);
         FakeTicketStore store = new FakeTicketStore(clock, s);
-        UUID blocker = store.occupySlot(UserPlan.PREMIUM);
+        UUID blocker = store.occupySlot(UserPlan.PRO);
         when(router.generate(any(), any())).thenReturn(OK);
         AtomicBoolean freed = new AtomicBoolean();
 
@@ -133,7 +133,7 @@ class ScheduledAiGatewayTest {
     void theWaitIsBoundedAndTheTicketEndsTimedOut() {
         AiSchedulerSettings s = settings(1, 10, 8, 3, 2);
         FakeTicketStore store = new FakeTicketStore(clock, s);
-        store.occupySlot(UserPlan.PREMIUM); // never finishes during this test
+        store.occupySlot(UserPlan.PRO); // never finishes during this test
 
         long start = clock.millis();
         assertEquals(AiUnavailableException.Reason.OVERLOADED,
@@ -149,11 +149,11 @@ class ScheduledAiGatewayTest {
     void aSummaryWaitsLessThanAUserFacingRequest() {
         AiSchedulerSettings s = settings(1, 10, 8, 3, 20); // summary wait = 2s
         FakeTicketStore store = new FakeTicketStore(clock, s);
-        store.occupySlot(UserPlan.PREMIUM);
+        store.occupySlot(UserPlan.PRO);
 
         long start = clock.millis();
         assertEquals(AiUnavailableException.Reason.OVERLOADED,
-                reasonOf(() -> gateway(s, store).generate(ctx(UUID.randomUUID(), UserPlan.PREMIUM, "COACH_SUMMARY"), request())));
+                reasonOf(() -> gateway(s, store).generate(ctx(UUID.randomUUID(), UserPlan.PRO, "COACH_SUMMARY"), request())));
         assertTrue(clock.millis() - start < 5_000);
     }
 
@@ -161,11 +161,11 @@ class ScheduledAiGatewayTest {
     void aFullQueueRejectsImmediatelyWithoutCallingTheRouter() {
         AiSchedulerSettings s = settings(1, 1, 1, 3, 20);
         FakeTicketStore store = new FakeTicketStore(clock, s);
-        store.occupySlot(UserPlan.PREMIUM);
+        store.occupySlot(UserPlan.PRO);
         store.enqueue(store.ticket(UUID.randomUUID(), UserPlan.FREE, "COACH_CHAT")); // fills the queue (depth 1)
 
         assertEquals(AiUnavailableException.Reason.OVERLOADED,
-                reasonOf(() -> gateway(s, store).generate(ctx(UUID.randomUUID(), UserPlan.PREMIUM, "COACH_CHAT"), request())));
+                reasonOf(() -> gateway(s, store).generate(ctx(UUID.randomUUID(), UserPlan.PRO, "COACH_CHAT"), request())));
 
         verify(router, never()).generate(any(), any());
         assertEquals(1, store.byStatus(AiJobStatus.REJECTED).size());
@@ -176,14 +176,14 @@ class ScheduledAiGatewayTest {
     void freeCannotFillTheWholeQueueSoPremiumStillGetsIn() {
         AiSchedulerSettings s = settings(1, 5, 1, 3, 20);
         FakeTicketStore store = new FakeTicketStore(clock, s);
-        store.occupySlot(UserPlan.PREMIUM);
+        store.occupySlot(UserPlan.PRO);
 
         assertEquals(TicketStore.Admission.ACCEPTED,
                 store.enqueue(store.ticket(UUID.randomUUID(), UserPlan.FREE, "COACH_CHAT")).admission());
         assertEquals(TicketStore.Admission.QUEUE_FULL,
                 store.enqueue(store.ticket(UUID.randomUUID(), UserPlan.FREE, "COACH_CHAT")).admission());
         assertEquals(TicketStore.Admission.ACCEPTED,
-                store.enqueue(store.ticket(UUID.randomUUID(), UserPlan.PREMIUM, "COACH_CHAT")).admission());
+                store.enqueue(store.ticket(UUID.randomUUID(), UserPlan.PRO, "COACH_CHAT")).admission());
     }
 
     @Test
@@ -207,7 +207,7 @@ class ScheduledAiGatewayTest {
     void anInterruptedWaiterCancelsItsTicketAndKeepsTheInterruptFlag() {
         AiSchedulerSettings s = settings(1, 10, 8, 3, 20);
         FakeTicketStore store = new FakeTicketStore(clock, s);
-        store.occupySlot(UserPlan.PREMIUM);
+        store.occupySlot(UserPlan.PRO);
 
         try {
             assertEquals(AiUnavailableException.Reason.OVERLOADED, reasonOf(() ->
@@ -241,7 +241,7 @@ class ScheduledAiGatewayTest {
     void aRunningLeaseThatRunsOutFreesTheSlotAndALateFinishCannotFreeAnotherJobsSlot() {
         AiSchedulerSettings s = settings(1, 10, 8, 3, 20);
         FakeTicketStore store = new FakeTicketStore(clock, s);
-        UUID stuck = store.occupySlot(UserPlan.PREMIUM);
+        UUID stuck = store.occupySlot(UserPlan.PRO);
 
         clock.advance(76_000); // execution lease is 75s
         UUID next = store.enqueue(store.ticket(UUID.randomUUID(), UserPlan.FREE, "COACH_CHAT")).ticketId();
@@ -262,7 +262,7 @@ class ScheduledAiGatewayTest {
         UUID blocker = store.occupySlot(UserPlan.FREE);
         UUID free = store.enqueue(store.ticket(UUID.randomUUID(), UserPlan.FREE, "COACH_CHAT")).ticketId();
         clock.advance(1_000);
-        UUID premium = store.enqueue(store.ticket(UUID.randomUUID(), UserPlan.PREMIUM, "COACH_CHAT")).ticketId();
+        UUID premium = store.enqueue(store.ticket(UUID.randomUUID(), UserPlan.PRO, "COACH_CHAT")).ticketId();
 
         store.finish(blocker, AiJobStatus.COMPLETED, "SUCCESS");
         store.poll(free);
@@ -275,10 +275,10 @@ class ScheduledAiGatewayTest {
     void aFreeRequestThatWaitedPastTheHeadStartBeatsNewPremiumUnderSustainedLoad() {
         AiSchedulerSettings s = settings(1, 10, 8, 3, 60);
         FakeTicketStore store = new FakeTicketStore(clock, s);
-        UUID blocker = store.occupySlot(UserPlan.PREMIUM);
+        UUID blocker = store.occupySlot(UserPlan.PRO);
         UUID free = store.enqueue(store.ticket(UUID.randomUUID(), UserPlan.FREE, "COACH_CHAT")).ticketId();
         clock.advance(16_000); // longer than the 15s head start
-        UUID freshPremium = store.enqueue(store.ticket(UUID.randomUUID(), UserPlan.PREMIUM, "COACH_CHAT")).ticketId();
+        UUID freshPremium = store.enqueue(store.ticket(UUID.randomUUID(), UserPlan.PRO, "COACH_CHAT")).ticketId();
 
         store.finish(blocker, AiJobStatus.COMPLETED, "SUCCESS");
         store.poll(free);
@@ -306,7 +306,7 @@ class ScheduledAiGatewayTest {
         store.failEnqueue = true;
 
         assertEquals(AiUnavailableException.Reason.OVERLOADED,
-                reasonOf(() -> gateway(s, store).generate(ctx(UUID.randomUUID(), UserPlan.PREMIUM, "COACH_CHAT"), request())));
+                reasonOf(() -> gateway(s, store).generate(ctx(UUID.randomUUID(), UserPlan.PRO, "COACH_CHAT"), request())));
         verify(router, never()).generate(any(), any());
     }
 
@@ -316,7 +316,7 @@ class ScheduledAiGatewayTest {
         FakeTicketStore store = new FakeTicketStore(clock, s);
         when(router.generate(any(), any())).thenReturn(OK);
         gateway(s, store).generate(ctx(UUID.randomUUID(), UserPlan.FREE, "COACH_CHAT"), request());
-        store.occupySlot(UserPlan.PREMIUM); // still RUNNING: must survive
+        store.occupySlot(UserPlan.PRO); // still RUNNING: must survive
 
         clock.advance(25L * 3_600_000L); // retention is 24h
         assertEquals(1, store.cleanup());
@@ -345,7 +345,7 @@ class ScheduledAiGatewayTest {
         CountDownLatch go = new CountDownLatch(1);
         List<Future<AiResponse>> results = new ArrayList<>();
         for (int i = 0; i < callers; i++) {
-            UserPlan plan = i % 2 == 0 ? UserPlan.PREMIUM : UserPlan.FREE;
+            UserPlan plan = i % 2 == 0 ? UserPlan.PRO : UserPlan.FREE;
             results.add(pool.submit(() -> {
                 go.await();
                 return g.generate(ctx(UUID.randomUUID(), plan, "COACH_CHAT"), request());

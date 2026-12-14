@@ -18,7 +18,7 @@ class AiJobQueuePolicyTest {
     @Test
     void premiumGoesBeforeFreeThatArrivedAtTheSameTime() {
         UUID free = UUID.randomUUID(), premium = UUID.randomUUID();
-        List<UUID> next = AiJobQueuePolicy.pick(List.of(c(free, 2, UserPlan.FREE), c(premium, 2, UserPlan.PREMIUM)), 1);
+        List<UUID> next = AiJobQueuePolicy.pick(List.of(c(free, 2, UserPlan.FREE), c(premium, 2, UserPlan.PRO)), 1);
         assertEquals(List.of(premium), next);
     }
 
@@ -27,7 +27,7 @@ class AiJobQueuePolicyTest {
         UUID free = UUID.randomUUID(), premium = UUID.randomUUID();
         // free waited 10s, premium just arrived: 10 < 0 + 15
         assertEquals(List.of(premium), AiJobQueuePolicy.pick(
-                List.of(c(free, 10, UserPlan.FREE), c(premium, 0, UserPlan.PREMIUM)), 1));
+                List.of(c(free, 10, UserPlan.FREE), c(premium, 0, UserPlan.PRO)), 1));
     }
 
     @Test
@@ -35,7 +35,7 @@ class AiJobQueuePolicyTest {
         UUID free = UUID.randomUUID(), premium = UUID.randomUUID();
         // free waited 16s, premium just arrived: 16 > 0 + 15
         assertEquals(List.of(free), AiJobQueuePolicy.pick(
-                List.of(c(premium, 0, UserPlan.PREMIUM), c(free, 16, UserPlan.FREE)), 1));
+                List.of(c(premium, 0, UserPlan.PRO), c(free, 16, UserPlan.FREE)), 1));
     }
 
     @Test
@@ -49,7 +49,7 @@ class AiJobQueuePolicyTest {
     void neverGrantsMoreThanTheFreeSlots() {
         List<AiJobQueuePolicy.Candidate> many = List.of(
                 c(UUID.randomUUID(), 1, UserPlan.FREE), c(UUID.randomUUID(), 2, UserPlan.FREE),
-                c(UUID.randomUUID(), 3, UserPlan.PREMIUM));
+                c(UUID.randomUUID(), 3, UserPlan.PRO));
         assertEquals(2, AiJobQueuePolicy.pick(many, 2).size());
         assertTrue(AiJobQueuePolicy.pick(many, 0).isEmpty());
         assertTrue(AiJobQueuePolicy.pick(List.of(), 3).isEmpty());
@@ -58,7 +58,7 @@ class AiJobQueuePolicyTest {
     @Test
     void headStartIsZeroForFreeAndNeverNegative() {
         assertEquals(0, AiJobQueuePolicy.boostSeconds(UserPlan.FREE, 15));
-        assertEquals(15, AiJobQueuePolicy.boostSeconds(UserPlan.PREMIUM, 15));
-        assertEquals(0, AiJobQueuePolicy.boostSeconds(UserPlan.PREMIUM, -3));
+        assertEquals(15, AiJobQueuePolicy.boostSeconds(UserPlan.PRO, 15));
+        assertEquals(0, AiJobQueuePolicy.boostSeconds(UserPlan.PRO, -3));
     }
 }

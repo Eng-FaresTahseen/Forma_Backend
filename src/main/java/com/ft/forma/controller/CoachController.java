@@ -6,6 +6,9 @@ import com.ft.forma.security.CurrentUser;
 import com.ft.forma.service.CoachConversationService;
 import com.ft.forma.dto.FoodAnalysisDtos.FoodAnalysisResponse;
 import com.ft.forma.dto.FoodAnalysisDtos.ImageUsageResponse;
+import com.ft.forma.service.AiQuotaUsageService;
+import com.ft.forma.service.AiTokenUsageService;
+import com.ft.forma.service.CoachQuotaService;
 import com.ft.forma.service.CoachService;
 import com.ft.forma.service.FoodAnalysisService;
 
@@ -33,9 +36,16 @@ public class CoachController {
     private final CoachService coachService;
     private final CoachConversationService conversations;
     private final FoodAnalysisService foodAnalysis;
+    private final AiTokenUsageService tokenUsage;
+    private final CoachQuotaService quota;
+    private final AiQuotaUsageService quotaUsage;
 
     public CoachController(CoachService coachService, CoachConversationService conversations,
-                           FoodAnalysisService foodAnalysis) {
+                           FoodAnalysisService foodAnalysis, AiTokenUsageService tokenUsage,
+                           CoachQuotaService quota, AiQuotaUsageService quotaUsage) {
+        this.quotaUsage = quotaUsage;
+        this.tokenUsage = tokenUsage;
+        this.quota = quota;
         this.coachService = coachService;
         this.conversations = conversations;
         this.foodAnalysis = foodAnalysis;
@@ -59,14 +69,23 @@ public class CoachController {
 
     @GetMapping("/usage")
     public UsageResponse usage() {
-        return coachService.usage(CurrentUser.id());
+        UsageResponse base = coachService.usage(CurrentUser.id());
+        TokenUsageSummary tokens = null;
+        try { // informational only: never let it break the allowance numbers
+            tokens = tokenUsage.summary(CurrentUser.id(), quota.periodStart(), quota.periodEnd());
+        } catch (RuntimeException ignored) { }
+        MonthlyUsage monthly = null;
+        try { // 3C-2E: the caller's own current-month token allowance; informational, never breaks the daily numbers
+            monthly = quotaUsage.currentMonth(CurrentUser.id()).orElse(null);
+        } catch (RuntimeException ignored) { }
+        return new UsageResponse(base.plan(), base.remaining(), base.dailyLimit(), tokens, monthly);
     }
 
     // ---------------------------------------------------------------- food photo analysis (2B)
 
     /**
      * multipart/form-data: part "image" (one JPEG/PNG/WebP, required), optional text part "note"
-     * (<= 300 chars). Premium only (plan read from the database). Nothing is stored or saved.
+     * (<= 300 chars). Pro only (plan read from the database). Nothing is stored or saved.
      */
     @PostMapping(value = "/food-analysis", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public FoodAnalysisResponse foodAnalysis(

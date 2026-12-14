@@ -48,7 +48,7 @@ class AiRouterTest {
 
     @Test
     void premiumUsersStartOnTheirOwnFirstModel() {
-        AiResponse r = router().generate(ctx(UserPlan.PREMIUM), TestSupport.request());
+        AiResponse r = router().generate(ctx(UserPlan.PRO), TestSupport.request());
         assertEquals(AiProviderType.GEMINI, r.provider());
         assertEquals("gem-pro", r.model());
     }
@@ -95,7 +95,7 @@ class AiRouterTest {
         AiRouter router = router();
         router.generate(ctx(UserPlan.FREE), TestSupport.request());
         // Premium chain also has groq: it must now be behind the healthy providers.
-        List<ModelSpec> order = router.plannedOrder(UserPlan.PREMIUM, AiCapability.TEXT);
+        List<ModelSpec> order = router.plannedOrder(UserPlan.PRO, AiCapability.TEXT);
         assertEquals(AiProviderType.GEMINI, order.get(0).provider());
         assertEquals(AiProviderType.GROQ, order.get(order.size() - 1).provider());
     }

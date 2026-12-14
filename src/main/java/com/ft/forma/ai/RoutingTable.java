@@ -33,9 +33,9 @@ public final class RoutingTable {
             CapabilityDetector detector
     ) {
         text.put(UserPlan.FREE, parse(freeText, detector, false));
-        text.put(UserPlan.PREMIUM, parse(premiumText, detector, false));
+        text.put(UserPlan.PRO, parse(premiumText, detector, false));
         vision.put(UserPlan.FREE, visionChain(freeVision, text.get(UserPlan.FREE), detector));
-        vision.put(UserPlan.PREMIUM, visionChain(premiumVision, text.get(UserPlan.PREMIUM), detector));
+        vision.put(UserPlan.PRO, visionChain(premiumVision, text.get(UserPlan.PRO), detector));
     }
 
     public List<ModelSpec> chain(UserPlan plan, AiCapability capability) {

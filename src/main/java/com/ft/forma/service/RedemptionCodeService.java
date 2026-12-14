@@ -2,6 +2,7 @@ package com.ft.forma.service;
 
 import com.ft.forma.dto.RedemptionCodeDtos.*;
 import com.ft.forma.dto.SubscriptionDtos.PageOf;
+import com.ft.forma.entity.identity.PlanCodes;
 import com.ft.forma.entity.subscription.RedemptionCode;
 import com.ft.forma.entity.subscription.RedemptionCodeStatus;
 import com.ft.forma.repository.identity.UserRepository;
@@ -162,7 +163,7 @@ public class RedemptionCodeService {
         CodeGrant grant = subscriptions.grantFromCode(userId, c.getDurationDays(), c.getId(), now);
         c.markRedeemed(userId, now);
         codes.save(c);
-        return new RedeemResponse("PREMIUM", grant.expiresAt(), c.getDurationDays(), grant.extended());
+        return new RedeemResponse(PlanCodes.PRO, grant.expiresAt(), c.getDurationDays(), grant.extended());
     }
 
     // ---------------------------------- internals ----------------------------------

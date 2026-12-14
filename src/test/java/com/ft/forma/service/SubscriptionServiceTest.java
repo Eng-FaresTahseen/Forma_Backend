@@ -84,7 +84,7 @@ class SubscriptionServiceTest {
         });
         MyRequestView v = service.submit(owner, "  I train daily  ");
         assertEquals("PENDING", v.status());
-        assertEquals("PREMIUM", v.requestedPlan());
+        assertEquals("PRO", v.requestedPlan());
         assertEquals("I train daily", v.message());
         ArgumentCaptor<SubscriptionRequest> c = ArgumentCaptor.forClass(SubscriptionRequest.class);
         verify(requests).saveAndFlush(c.capture());
@@ -125,7 +125,7 @@ class SubscriptionServiceTest {
 
         Instant expected = NOW.plus(30, ChronoUnit.DAYS);
         assertEquals("APPROVED", v.status());
-        assertEquals(UserPlan.PREMIUM, u.getEffectivePlan());
+        assertEquals(UserPlan.PRO, u.getEffectivePlan());
         assertEquals(expected, u.getSubscriptionExpiresAt());
         assertEquals(expected, r.getGrantedUntil());
         assertEquals(admin, r.getReviewedBy());
@@ -175,11 +175,11 @@ class SubscriptionServiceTest {
     @Test
     void durationStacksOnActivePremiumButStartsFromNowWhenExpired() {
         User active = user(owner);
-        active.grantPremium(NOW.plus(10, ChronoUnit.DAYS));
+        active.grantPro(NOW.plus(10, ChronoUnit.DAYS));
         assertEquals(NOW.plus(40, ChronoUnit.DAYS), service.extendedExpiry(active, null, 30, NOW));
 
         User expired = user(UUID.randomUUID());
-        expired.grantPremium(NOW.minus(10, ChronoUnit.DAYS));
+        expired.grantPro(NOW.minus(10, ChronoUnit.DAYS));
         assertEquals(UserPlan.FREE, expired.getEffectivePlan());
         assertEquals(NOW.plus(30, ChronoUnit.DAYS), service.extendedExpiry(expired, null, 30, NOW));
     }
@@ -187,10 +187,10 @@ class SubscriptionServiceTest {
     @Test
     void extensionNeverShortensAnActiveSubscription() {
         User active = user(owner);
-        active.grantPremium(NOW.plus(60, ChronoUnit.DAYS));
+        active.grantPro(NOW.plus(60, ChronoUnit.DAYS));
         status(409, () -> service.extendedExpiry(active, NOW.plus(20, ChronoUnit.DAYS), null, NOW));
         User unlimited = user(UUID.randomUUID());
-        unlimited.grantPremium(null);
+        unlimited.grantPro(null);
         status(409, () -> service.extendedExpiry(unlimited, null, 30, NOW));
     }
 
@@ -203,7 +203,7 @@ class SubscriptionServiceTest {
         when(users.findById(owner)).thenReturn(Optional.of(u));
 
         service.changeSubscription(admin, owner, new SubscriptionChangeBody("activate", null, 30, "gift"));
-        assertEquals(UserPlan.PREMIUM, u.getEffectivePlan());
+        assertEquals(UserPlan.PRO, u.getEffectivePlan());
         service.changeSubscription(admin, owner, new SubscriptionChangeBody("EXTEND", null, 10, null));
         assertEquals(NOW.plus(40, ChronoUnit.DAYS), u.getSubscriptionExpiresAt());
         service.changeSubscription(admin, owner, new SubscriptionChangeBody("DEACTIVATE", null, null, "refund"));
@@ -215,6 +215,28 @@ class SubscriptionServiceTest {
         status(409, () -> service.changeSubscription(admin, owner, new SubscriptionChangeBody("EXTEND", null, 5, null)));
     }
 
+    /** 3C-1: a row still saying PREMIUM (code deployed before migration 013) must behave exactly like PRO. */
+    @Test
+    void legacyPremiumRowIsTreatedAsProAndManualExtendKeepsExpiryAndAudit() {
+        User u = user(owner);
+        Instant expiry = NOW.plus(20, ChronoUnit.DAYS);
+        ReflectionTestUtils.setField(u, "subscriptionPlan", "PREMIUM");
+        ReflectionTestUtils.setField(u, "subscriptionExpiresAt", expiry);
+        lockWorks(owner);
+        when(users.findById(owner)).thenReturn(Optional.of(u));
+        assertEquals(UserPlan.PRO, u.getEffectivePlan());
+
+        service.changeSubscription(admin, owner, new SubscriptionChangeBody("EXTEND", null, 10, null));
+
+        assertEquals(expiry.plus(10, ChronoUnit.DAYS), u.getSubscriptionExpiresAt());
+        assertEquals("PRO", ReflectionTestUtils.getField(u, "subscriptionPlan"));
+        ArgumentCaptor<SubscriptionAudit> a = ArgumentCaptor.forClass(SubscriptionAudit.class);
+        verify(audits).save(a.capture());
+        assertEquals("PRO", a.getValue().getPreviousPlan());
+        assertEquals(expiry, a.getValue().getPreviousExpiresAt());
+        assertEquals("PRO", a.getValue().getNewPlan());
+    }
+
     @Test
     void unknownUserIs404() {
         when(users.lockById(any())).thenReturn(Optional.empty());
@@ -224,8 +246,8 @@ class SubscriptionServiceTest {
     @Test
     void stateRuleMatchesEffectivePlan() {
         assertEquals("NONE", SubscriptionService.stateOf(null, null, NOW));
-        assertEquals("ACTIVE", SubscriptionService.stateOf("PREMIUM", null, NOW));
+        assertEquals("ACTIVE", SubscriptionService.stateOf("PRO", null, NOW));
         assertEquals("ACTIVE", SubscriptionService.stateOf("premium", NOW.plusSeconds(1), NOW));
-        assertEquals("EXPIRED", SubscriptionService.stateOf("PREMIUM", NOW, NOW));
+        assertEquals("EXPIRED", SubscriptionService.stateOf("PRO", NOW, NOW));
     }
 }

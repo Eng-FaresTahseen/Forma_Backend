@@ -49,7 +49,7 @@ class RoutingAndCapabilityTest {
         RoutingTable t = new RoutingTable("", "gemini:gemini-3.5-flash,groq:llama-3.3-70b-versatile",
                 "", "", TestSupport.detector());
         assertTrue(t.chain(UserPlan.FREE, AiCapability.VISION).isEmpty());
-        assertEquals(1, t.chain(UserPlan.PREMIUM, AiCapability.VISION).size());
+        assertEquals(1, t.chain(UserPlan.PRO, AiCapability.VISION).size());
     }
 
     @Test

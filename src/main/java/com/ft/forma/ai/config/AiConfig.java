@@ -1,6 +1,7 @@
 package com.ft.forma.ai.config;
 
 import com.ft.forma.ai.*;
+import com.ft.forma.ai.spend.SpendGuard;
 import com.ft.forma.ai.provider.GeminiProvider;
 import com.ft.forma.ai.provider.GroqProvider;
 import com.ft.forma.ai.provider.JdkHttpTransport;
@@ -86,7 +87,7 @@ public class AiConfig {
     ) {
         // Defaults reuse the coach.model / coach.premium.model the app already has for Gemini.
         String geminiFree = plans.forPlan(UserPlan.FREE).model();
-        String geminiPremium = plans.forPlan(UserPlan.PREMIUM).model();
+        String geminiPremium = plans.forPlan(UserPlan.PRO).model();
         if (freeText.isBlank()) {
             freeText = "groq:" + groqFree + ",gemini:" + geminiFree + ",openrouter:" + openRouterModel;
         }
@@ -107,6 +108,7 @@ public class AiConfig {
             RoutingTable table,
             ProviderHealthTracker health,
             JpaAiUsageRecorder recorder,
+            SpendGuard spendGuard,
             @Value("${ai.max-candidate-attempts:3}") int maxCandidates,
             @Value("${ai.transient-retries:1}") int transientRetries,
             @Value("${ai.cooldown.rate-limit-seconds:60}") long rateLimitSeconds,
@@ -123,7 +125,7 @@ public class AiConfig {
                 Duration.ofSeconds(Math.max(1, badRequestSeconds)),
                 Duration.ofSeconds(Math.max(1, transientSeconds)),
                 Duration.ofSeconds(Math.max(5, budgetSeconds)));
-        return new AiRouter(providers, table, health, settings, recorder, Clock.systemUTC());
+        return new AiRouter(providers, table, health, settings, recorder, Clock.systemUTC(), spendGuard);
     }
 
     /** Validates uploaded food photos (real bytes, size cap). Used by the 2B endpoint (part 2). */

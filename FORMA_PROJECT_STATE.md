@@ -33,6 +33,13 @@ The latest source ZIP is authoritative if this ledger and code disagree. Update 
 | 2C-4A | **IMPLEMENTED (static review only; NOT compiled, NOT run)** | `MILESTONE_2C4A_REPORT.md`, `MILESTONE_2C4A_TO_2C4B_HANDOFF.md`, `docs/SUPPORT_API.md` | Support tickets, public messages, internal admin notes, read tracking, summary counts. Migration 007. |
 | 2C-4B | **IMPLEMENTED (static review only; NOT compiled, NOT run)** | `MILESTONE_2C4B_REPORT.md`, `MILESTONE_2C4B_TO_2C5_HANDOFF.md`, `docs/FAQ_AND_REDEMPTION_API.md` | FAQ (user read of active entries, ADMIN management) and one-time Forma Pro redemption codes (ADMIN create/list/revoke, user redeem). Migration 008. Build, tests, SQL execution and runtime: NOT RUN - explicitly skipped at the user's request. |
 | 2C-5 | **IMPLEMENTED (static review only; NOT compiled, NOT run)** | `MILESTONE_2C5_REPORT.md`, `MILESTONE_2C5_HANDOFF.md`, `docs/APP_UPDATES_API.md` | GitHub Releases Android update API: ADMIN sync, user update check, download redirect. Migration 009. Build, tests, SQL execution, GitHub API calls and runtime: NOT RUN - explicitly skipped at the user's request. Final implementation milestone of the current backend roadmap; consolidated Flutter guide + OpenAPI still to do. |
+| 3C-1 | **IMPLEMENTED; migration SQL-verified locally; Maven NOT run** | `FORMA_AI_3C1_REPORT.md`, `FORMA_AI_3C1_TO_3C2_HANDOFF.md`, `docs/PLAN_CATALOGUE_AND_PRO_MIGRATION_3C1.md` | Plan catalogue (FREE/PRO/MAX), PREMIUM->PRO rename. Migration 013. |
+| 3C-2A | **IMPLEMENTED; Maven NOT run, migration 014 NOT run** | `FORMA_AI_3C2A_REPORT.md`, `FORMA_AI_3C2A_TO_3C2B_HANDOFF.md`, `docs/PLAN_AI_ENTITLEMENTS_3C2A.md` | Configurable FREE/PRO AI entitlements, no enforcement. Migration 014. |
+| 3C-2B | **IMPLEMENTED; Maven NOT run, migration 015 / SQL check NOT run** | `FORMA_AI_3C2B_REPORT.md`, `FORMA_AI_3C2B_TO_3C2C_HANDOFF.md`, `docs/AI_USAGE_LEDGER_3C2B.md` | Persistent monthly per-user usage ledger derived from `ai_usage_event`. Migration 015. |
+| 3C-2C | **IMPLEMENTED; Maven NOT run, migration 016 / SQL check / race test NOT run** | `FORMA_AI_3C2C_REPORT.md`, `FORMA_AI_3C2C_TO_3C2D_HANDOFF.md`, `docs/AI_QUOTA_RESERVATION_3C2C.md` | Monthly token+cost quota reservation (not wired into AI features). Migration 016. |
+| 3C-3A | **IMPLEMENTED (written, NOT compiled, NOT run)** | `FORMA_AI_3C3A_REPORT.md`, `FORMA_AI_3C3A_TO_3C3B_HANDOFF.md`, `docs/SUBSCRIPTION_TERMS_3C3A.md` | `subscription_term` data model (MONTHLY/ANNUAL/CUSTOM, price snapshot), migration 018 + legacy backfill. No workflow writes it yet. |
+| 3C-2E | **IMPLEMENTED (written, NOT compiled, NOT run)** | `FORMA_AI_3C2E_REPORT.md`, `FORMA_AI_3C2E_HANDOFF.md`, `docs/AI_QUOTA_INTEGRATION_3C2E.md` | Quota gateway on every AI call, central error codes, monthly usage block. Completes 3C-2. No migration. |
+| 3C-2D | **IMPLEMENTED; Maven/JUnit, migration 017 / SQL check NOT run** | `FORMA_AI_3C2D_REPORT.md`, `FORMA_AI_3C2D_TO_3C2E_HANDOFF.md`, `docs/AI_QUOTA_SETTLEMENT_3C2D.md` | Settlement/reconciliation of reservations (success, failed-billable, release), overage recording, idempotent + status-gated. Migration 017. |
 
 ## Exact implementation state (Milestone 1, implemented)
 - `ai/` neutral layer: `AiRequest(systemPrompt, messages, maxOutputTokens, thinkingLevel, capability)`, `AiResponse`, `AiMessage(role USER|ASSISTANT, text)`, `AiCapability{TEXT,VISION}`, `FailureKind{RATE_LIMITED,AUTH,TRANSIENT,BAD_REQUEST,BLOCKED,INVALID_RESPONSE}`, `ModelSpec`, `AiProviderType{GROQ,OPENROUTER,GEMINI}`.
@@ -54,7 +61,7 @@ Security: everything except `POST /api/auth/{signup,login,logout,refresh}` and `
 - Hibernate `ddl-auto=update` manages the schema; no Flyway/Liquibase.
 - Tables relevant to AI: `coach_usage` (unique user_id+usage_date, native upsert), `ai_usage_event` (3 indexes, no FKs).
 - Manual SQL: `db/migrations/001_ai_usage_event.sql` (idempotent). Plan: new migrations are numbered `00N_*.sql` and mirror the entities.
-- `User.subscription_plan` (string) + `getEffectivePlan()` map to `UserPlan{FREE,PREMIUM}`.
+- `User.subscription_plan` (string) + `getEffectivePlan()` map to `UserPlan{FREE,PRO}` (renamed from PREMIUM in 3C-1; legacy `PREMIUM` rows are still read as PRO).
 
 ## Tests/builds
 | Check | Result | Notes |
@@ -179,3 +186,96 @@ Verification legend as before: **implemented** = code written; **statically revi
 - Still to do after backend roadmap: consolidated Flutter integration guide and OpenAPI specification (user request; not part of 2C-5).
 - No existing route or payload was changed.
 
+## Milestone 3A state (implemented; static review only; NOT compiled, NOT run)
+- Scope: Coach prompt context only. `service/CoachContextBuilder` rewritten in place (constructor now also takes `PlatformTransactionManager`; each section runs in its own read-only `TransactionTemplate`; failed section -> "unavailable" line, no failure of the request). `CoachService.SYSTEM_PROMPT` got 3 rules (use first name, do not ask for known data, unknown is not zero).
+- Context adds: TODAY (UTC date), first name, latest weight (weight log, else profile), derived kcal target (4/4/9; no stored calorie target), TODAY SO FAR vs targets, SCHEDULED TODAY, WORKOUT ADHERENCE (7/30 days vs days/week), session duration and set counts. Windows: nutrition 7 d, weight 60 d, workout rows 30 d, detailed sessions 7 d (max 7).
+- Not stored by the backend (so not sent): activity level, dietary preferences, meal items, body measurements.
+- No endpoint/DTO/Flutter change. No migration. Docs: `docs/COACH_CONTEXT_3A.md`, `docs/LOCAL_VERIFICATION_CHECKLIST_3A.md`, `FORMA_AI_3A_REPORT.md`, `MILESTONE_3A_TO_3B_HANDOFF.md`.
+- Tests added (never run): `CoachContextBuilderTest` (Mockito only). Topic keywords extended (session, streak, consisten, adheren, kcal) - `CoachContextTopicsTest` untouched.
+- Next: 3B usage metering (see handoff). Run the 3A checklist first.
+
+## Milestone 3B-1 state (implemented; static review only; NOT compiled, NOT run)
+- Scope: per-provider-attempt actual token tracking in the existing `ai_usage_event` path. `TokenUsage` (ACTUAL/ESTIMATED/UNKNOWN, null = not reported), vendor parsing in `ai/provider/UsageParsers` (Groq/OpenRouter OpenAI-style; Gemini output = candidates + thoughts), `AiRouter` assigns `operation_id` + `attempt_seq` per attempt, `JpaAiUsageRecorder` idempotent on that pair.
+- Migration 010 (nullable columns + unique index). `GET /api/coach/usage` gains additive `tokens` totals (ACTUAL only, today in coach.quota-timezone); quota semantics unchanged (message counts, no percentage).
+- No pricing/cost/budgets/plan changes. Docs: `docs/AI_USAGE_TRACKING_3B1.md`, `docs/LOCAL_VERIFICATION_CHECKLIST_3B1.md`, `FORMA_AI_3B1_REPORT.md`, `FORMA_AI_3B1_TO_3B2_HANDOFF.md`.
+- Tests added (never run): `UsageParsingTest`, `AttemptTrackingTest`, `JpaAiUsageRecorderTest`, `AiTokenUsageServiceTest`.
+- Next: 3B-2 cost accounting.
+
+## Milestone 3B-2 state (implemented; static review only; NOT compiled, NOT run)
+- Per-attempt provider inference cost (USD, BigDecimal) frozen on `ai_usage_event` at insert: `cost_status` PROVIDER_REPORTED / CALCULATED / UNKNOWN (never zero) / NO_USAGE, plus rate snapshot, price version and billed token counts. Calculator `ai/cost/AiCostCalculator`; catalogue table `ai_model_price` (append-only versions, `AiPriceSeeder`); migration 011.
+- Prices verified 2026-12-13: Gemini `gemini-3.5-flash-lite` $0.30/$0.03 cached/$2.50 (thinking included); OpenRouter `meta-llama/llama-3.3-70b-instruct:free` $0. Groq `llama-3.1-8b-instant` / `llama-3.3-70b-versatile`: no public price -> UNKNOWN. OpenRouter `usage.cost` parsed as provider-reported.
+- Admin-only aggregates `AiCostReportService` (provider/model, feature, user, day, month, total); no endpoint, no user API change.
+- Docs: `docs/AI_COST_ACCOUNTING_3B2.md`, `docs/LOCAL_VERIFICATION_CHECKLIST_3B2.md`, `FORMA_AI_3B2_REPORT.md`, `FORMA_AI_3B2_TO_3B3_HANDOFF.md`. Tests (never run): `AiCostCalculatorTest`, `CostPersistenceTest`, parsing additions.
+- Next: 3B-3 shared spending protection (must treat UNKNOWN cost as potentially billable).
+
+## Milestone 3B-3 state (implemented; JDK-level tests + local-PostgreSQL SQL check run; Maven NOT run)
+- Durable, multi-instance-safe spend guard in front of every paid provider attempt (each fallback/retry): daily/monthly ceilings per provider and overall (USD), warning thresholds (default 70/85/95), hard stop at 100%. ENFORCE mode (default) denies paid attempts until `AI_BUDGET_DAILY_USD` and `AI_BUDGET_MONTHLY_USD` are set; `DEV_UNLIMITED` is the documented dev mode. Unknown price fails closed unless `RESERVE_FLAT` + explicit reserve.
+- Lifecycle: reserve (one short REQUIRES_NEW tx, atomic conditional UPDATEs, committed before the provider call) -> settle with 3B-2 actual cost (release unused, record overrun) -> expiry recovery from `ai_usage_event`. Tables `ai_spend_period`, `ai_spend_reservation` (migration **012**; next free **013**).
+- Router: `AiRouter` 7-arg constructor with `SpendGuard`; `AiUnavailableException.Reason.BUDGET_EXHAUSTED` (503, user quota refunded by existing paths); 429+`Retry-After` hard rest (`ProviderHealthTracker.markRateLimitedHard`); Free plan: per-attempt cap and no paid fallback after a throttle by default.
+- Admin (ADMIN only, read-only): `GET /api/admin/ai-spend/{overview,periods,reservations}`.
+- New env names: `AI_BUDGET_{MODE,TIMEZONE,DAILY_USD,MONTHLY_USD,WARN_PERCENTS,UNKNOWN_PRICE_POLICY,UNKNOWN_PRICE_RESERVE_USD,CHARS_PER_TOKEN,IMAGE_TOKENS,MESSAGE_TOKENS,RESERVATION_TTL_SECONDS,EXPIRED_NO_EVENT,REAP_BATCH,FREE_PLAN_MAX_ATTEMPT_USD,FREE_PAID_FALLBACK_AFTER_THROTTLE}` and `AI_BUDGET_{GROQ,OPENROUTER,GEMINI}_{DAILY,MONTHLY}_USD`.
+- Tests: new `SpendGuardTest` (28), `AiRouterSpendTest` (8) PASSED in a JDK-only run (with the 20 existing `AiRouterTest`); `AiSpendAdminServiceTest` (4), `AdminSpendAccessTest` (3), `SpendDenialQuotaTest` (1) never run. SQL verified on throw-away local PostgreSQL 16 (`db/verification/`), incl. a 40-session race.
+- Docs: `docs/AI_SPEND_PROTECTION_3B3.md`, `FORMA_AI_3B3_REPORT.md`, `FORMA_AI_3B3_TO_3C_HANDOFF.md`.
+- Open: Groq unpriced (denied by default), Maven build never run since 3B-1, estimates heuristic, health state per instance, plan catalogue/`PREMIUM`->`PRO` is 3C.
+- Next: 3C user-facing plan/quota design (must keep refund-on-global-denial).
+
+## Milestone 3C-1 state (implemented; migration SQL-verified on local PostgreSQL 16; Maven/JUnit NOT run)
+- Customer plans: `FREE` (Forma Free), `PRO` (Forma Pro, formerly internal `PREMIUM`), `MAX` (Forma Max: reserved, inactive, not purchasable, NO entitlements). `USER`/`ADMIN` stay roles; nothing links role and plan; no automatic MAX.
+- Catalogue: table `plan_catalogue` (entity `entity/subscription/PlanDefinition`, repo `PlanDefinitionRepository`, read service `service/PlanCatalogueService`, insert-if-missing seeder `service/PlanCatalogueSeeder` using `plans.seed.*`) with code, display name, description, active, public_visible, purchasable, display_order, currency, monthly/annual price, timestamps; CHECK: inactive plan cannot be public/purchasable. Seed: FREE 0/0, PRO EGP 149 / 1490, MAX inactive no price. `plan_entitlement` table + entity created EMPTY for 3C-2/3C-3 (unused).
+- Code: `UserPlan{FREE,PRO}` (MAX deliberately not an enum value; stored MAX/unknown -> FREE), `entity/identity/PlanCodes` (normalize PREMIUM->PRO, `isPro`, `toUserPlan`), `User.hasStoredPro/grantPro/revokePro` (renamed; always writes `PRO`), `AdminQueryRepository` matches `PRO` and legacy `PREMIUM`, admin plan filter accepts PREMIUM as alias, `AuditView` maps legacy audit text to PRO.
+- Migration **013_plan_catalogue_and_pro_rename.sql** (next free number **014**): creates catalogue/entitlement tables + seed, `users.subscription_plan` and `subscription_request.requested_plan` PREMIUM->PRO (expiries/status/timestamps untouched), widens `ck_subreq_plan` to PRO+PREMIUM, in-script fingerprint check (rollback on mismatch). `subscription_audit`, `ai_usage_event`, `ai_job`, usage/redemption tables untouched. Deploy code first, then run 013. See `docs/PLAN_CATALOGUE_AND_PRO_MIGRATION_3C1.md`.
+- Config: env `*_PRO_*` primary, `*_PREMIUM_*` fallback (property keys `coach.premium.*` unchanged); new `PLANS_SEED_CURRENCY|PRO_MONTHLY_PRICE|PRO_ANNUAL_PRICE`.
+- API: plan strings in responses are now `"PRO"` (was `"PREMIUM"`); admin JSON field names (`premiumActive`...) unchanged.
+- Verification: `db/verification/3c1_premium_to_pro_check.sql` PASSED on throw-away PostgreSQL 16.15 (migrations 005/006/008 + 013 twice; expiry, request history, audit rows, role independence, catalogue, constraints). Maven could not download dependencies in the sandbox, so `mvn test` was NOT run; the Spring code was not compiled. Only `PlanCodes`/`UserPlan` were compiled with javac and exercised (passed). New JUnit (never run): `PlanCatalogueTest` (12) + 1 in `SubscriptionServiceTest`; static `@Test` count 419 -> 432.
+- Not implemented (by scope): token quotas, credits, spend/usage changes, annual lifecycle, payments, Flutter/Angular, MAX entitlements, plan management API.
+- Docs: `FORMA_AI_3C1_REPORT.md`, `FORMA_AI_3C1_TO_3C2_HANDOFF.md`, `docs/PLAN_CATALOGUE_AND_PRO_MIGRATION_3C1.md`, `docs/LOCAL_VERIFICATION_CHECKLIST_3C1.md`.
+- Next: 3C-2 (quotas/credits) per the handoff.
+
+## Milestone 3C-2A state (implemented; Maven/JUnit and migration 014 NOT run)
+- Configurable AI entitlements per plan: table `plan_ai_entitlement` (migration **014**, next free **015**), entity `PlanAiEntitlement`, `FeatureAccess{DISABLED,LIMITED,ENABLED}`, repo `PlanAiEntitlementRepository`, read service `PlanEntitlementService.find/findEffective` (row enabled AND catalogue plan active; PREMIUM->PRO; MAX/unknown -> empty), insert-if-missing `PlanEntitlementSeeder` (`@Order(20)`, after `PlanCatalogueSeeder` `@Order(10)`; props `plans.seed.ai.*`, env `PLANS_SEED_AI_*`).
+- Fields: monthly total tokens, optional input/output tokens, monthly cost budget USD (BigDecimal), coach/workout/nutrition/food-image access, enabled, timestamps. FK + CHECKs in SQL.
+- PROVISIONAL defaults (unreviewed vs provider prices, no profitability claim): FREE 60,000 tokens / USD 0.02, PRO 400,000 / USD 0.35; coach ENABLED both; workout+nutrition LIMITED (FREE) / ENABLED (PRO); food image LIMITED both. MAX: no row, still inactive. Roles independent of plan.
+- NOTHING enforces or meters these values; existing `coach.*` / `coach.image.*` quotas are the only enforced limits. Cost budget is stored only (no monthly per-user cost sum; Groq unpriced). 3C-1 `plan_entitlement` key/value table remains empty/unused.
+- Tests: `PlanEntitlementTest` (Mockito, written, never executed). Docs: `docs/PLAN_AI_ENTITLEMENTS_3C2A.md`, `FORMA_AI_3C2A_REPORT.md`, `FORMA_AI_3C2A_TO_3C2B_HANDOFF.md`.
+- Next: 3C-2B (usage ledger, reservation/refund, enforcement) per the handoff.
+
+## Milestone 3C-2B state (implemented; Maven/JUnit, migration 015 and `db/verification/3c2b_ledger_check.sql` NOT run)
+- Table `ai_usage_ledger` (migration **015**, next free **016**), entity `entity/common/AiUsageLedger`, `AiUsageLedgerRepository`, `service/AiUsageLedgerService` + `AiUsageLedgerPeriods`. One row per user per month, unique `(user_id, period_start)`, period `[start, end)` in `coach.quota-timezone` (default UTC), `timestamptz`.
+- Derived from `ai_usage_event` (no second tracking). USER dimension (tokens, completed/unmetered operations) = first SUCCESS attempt per `operation_id`, ACTUAL usage only, so retries/fallbacks never double-charge. PROVIDER dimension (attempts, `provider_cost_usd`, `unknown_cost_attempts`) = every attempt incl. failed billable; UNKNOWN cost counted, never zero (cost is a floor).
+- Writes: race-safe `insert ... on conflict do nothing`; `refreshUser` / `refreshAllUsers` = one DB-side aggregate upsert with SET (idempotent; also the backfill). Not live: callers refresh before reading. No controller/API, no enforcement, no reservation fields, no limits.
+- Excluded rows: no `user_id`, no `operation_id` (pre-3B-1). Missing in the source: a user-request id above `operation_id` (repair/summary router calls count as separate operations). `COACH_SUMMARY` currently included in user tokens.
+- Tests (all NOT RUN): `AiUsageLedgerTest` (mocks), SQL check `db/verification/3c2b_ledger_check.sql`. Docs: `docs/AI_USAGE_LEDGER_3C2B.md`, `docs/LOCAL_VERIFICATION_CHECKLIST_3C2B.md`.
+- Next: 3C-2C (reservations) per `FORMA_AI_3C2B_TO_3C2C_HANDOFF.md`.
+
+## Milestone 3C-2C state (implemented; Maven/JUnit, migration 016, `3c2c_reservation_check.sql` and the two-session race NOT run)
+- Migration **016** (next free **017**): `ai_usage_ledger.pending_tokens/pending_cost_usd` (default 0, CHECK >= 0) + table `ai_quota_reservation` (user, ledger = user+month, feature, reserved tokens/USD, `RESERVED|RELEASED|SETTLED`, optional idempotency key `UNIQUE(user_id, key)`, created/expires/closed). Entity `entity/common/AiQuotaReservation`, repo `AiQuotaReservationRepository`, service `AiQuotaReservationService` (+ `AiQuotaException`), `AiQuotaReservationReaper`.
+- `reserve`: effective plan -> `PlanEntitlementService.findEffective` -> `PlanAiEntitlement.accessFor(feature)` (DISABLED/unknown refused; MAX never entitled) -> ledger getOrCreate -> insert reservation -> ledger `refresh` -> ONE atomic conditional UPDATE (`used + pending + req <= limit` for tokens AND cost; 0 rows = refused, exception rolls the insert back). One short transaction, committed before any provider call; no Java locks; lock order reservation -> ledger.
+- `release`: status-gated, owner-only, idempotent; `find` owner-scoped. Expiry: reaper on existing `@Scheduled` (60 s, batch 50, one tx per reservation, gate `status='RESERVED' AND expires_at <= now`; `reapOnce` explicit). TTL 300 s. Cost: caller max USD; null -> `ai.quota.fallback-reserve-usd` (default empty = reject); never zero; round up.
+- 3C-2A/2B touch-ups: `PlanAiEntitlement.accessFor`; `AiUsageLedger` pending fields + DB column defaults (needed for `ddl-auto=update`).
+- NOT done: no AI feature calls it, no settlement/reconciliation (3C-2D), no sub-allowance enforcement, no limit changes, no API. `SETTLED` exists but nothing sets it.
+- Tests (NOT RUN): `AiQuotaReservationTest` (mocks; threaded test = emulation only), `db/verification/3c2c_reservation_check.sql`. Docs: `docs/AI_QUOTA_RESERVATION_3C2C.md`, `docs/LOCAL_VERIFICATION_CHECKLIST_3C2C.md`.
+- Next: 3C-2D (settlement + pipeline integration) per `FORMA_AI_3C2C_TO_3C2D_HANDOFF.md`.
+
+## Milestone 3C-2D state (implemented; Maven/JUnit, migration 017 and `3c2d_settlement_check.sql` NOT run)
+- Migration **017** (next free **018**): settlement metadata on `ai_quota_reservation` (operation_id, outcome SUCCESS|FAILED_BILLABLE, usage_accuracy, cost_status, actual_* and delta/released/overage columns, provider_attempts; NULL = unknown), `UNIQUE(user_id, operation_id)`, `CHECK overage >= 0`. No ledger change.
+- `AiQuotaReservationService.settle(user, id, SettlementRequest)`: owner-scoped; needs stored usage events for the operation (success needs a SUCCESS attempt, failed none); ONE status-gated UPDATE `RESERVED -> SETTLED`; ledger of the reservation's own month re-derived from `ai_usage_event` (3C-2B SET refresh; settlement never adds usage to the ledger); full reserved pending subtracted; one short transaction, rollback on any failure. Repeat = stored result (`replayed`), other operation = `SETTLEMENT_CONFLICT`, released/expired = `RESERVATION_RELEASED`, same operation on another reservation = `DUPLICATE_OPERATION`.
+- Reconciliation: token/cost delta, unused released, overage recorded (never truncated/rejected; WARN log; `findOverages`), next `reserve` refused by the existing limit check. Failed billable: user tokens 0 (3C-2B policy), provider cost kept in `provider_cost_usd`. Unknown/estimated usage or cost = NULL, whole reservation released (documented floor). `releaseUnused` = `release`. Reaper unchanged and compatible (status gate).
+- Constructor of `AiQuotaReservationService` gained `AiUsageEventRepository`; `AiUsageEventRepository` gained 2 derived queries; `AiQuotaException.Reason` gained 6 values.
+- Tests (NOT RUN): `AiQuotaSettlementTest` (mocks; the threaded test emulates the status gate), `db/verification/3c2d_settlement_check.sql`. Docs: `docs/AI_QUOTA_SETTLEMENT_3C2D.md`, `docs/LOCAL_VERIFICATION_CHECKLIST_3C2D.md`.
+- NOT done: no AI feature calls reserve/settle (3C-2E), no user-facing API, no sub-allowances.
+- Next: 3C-2E per `FORMA_AI_3C2D_TO_3C2E_HANDOFF.md`.
+
+## Milestone 3C-2E state (implemented; NOT compiled, NOT run: no Maven/Spring jars in the sandbox)
+- `ai/quota/QuotaEnforcingAiGateway` is the `@Primary` `AiGateway` (`AiQuotaConfig`), wrapping the scheduled gateway (no longer `@Primary`). Every Coach chat, conversation (incl. structured workout/nutrition plans and repair calls), summary and food-analysis call goes through it: estimate -> `reserve` (own tx, BEFORE queue/provider; refusal = `AiQuotaException`) -> delegate with the same `operationId` (`CallContext` gained optional `operationId`; router uses it) -> `settle` (success) / `settle(failedOperation)` (attempts stored) / `releaseUnused` (none stored). One `generate` call = one operation = one reservation. Settlement errors never change the answer and never release/fake: reservation stays RESERVED for the reaper.
+- Estimate: tokens = input x `ai.quota.reserve-safety-factor` (1.25) + maxOutputTokens; cost = sum of the first `ai.max-candidate-attempts` candidates' `SpendEstimator` worst cases x factor; any unpriced candidate -> cost null (3C-2C fallback/reject); zero-priced -> 1e-10.
+- `GlobalExceptionHandler` maps `AiQuotaException`: 403 `AI_FEATURE_DISABLED`, 429 `AI_QUOTA_EXHAUSTED` (tokens and cost, same code), 503 `AI_UNAVAILABLE`, 401. `ErrorResponse` gained optional `code` and `usage`.
+- `GET /api/coach/usage` keeps all fields and adds `monthly` (`MonthlyUsage`, token numbers only, from `AiQuotaUsageService`). `AiUsageEventRepository.operationCost` added.
+- Structured plan features: only `COACH_WORKOUT_PLAN` / `COACH_NUTRITION_PLAN` via conversations exist as AI operations; `WorkoutPlanService` does not call AI.
+- Tests (NOT RUN): `QuotaEnforcingAiGatewayTest`, `AiQuotaUsageServiceTest`, `AiQuotaErrorMappingTest`. Docs: `docs/AI_QUOTA_INTEGRATION_3C2E.md`, `docs/LOCAL_VERIFICATION_CHECKLIST_3C2E.md`.
+- 3C-2 is functionally complete pending local verification (compile, `mvn test`, migrations 014-017, SQL checks, two-session race).
+
+## Milestone 3C-3A state (implemented; NOT compiled, NOT run)
+- Migration **018** (next free **019**): table `subscription_term` (interval MONTHLY|ANNUAL|CUSTOM, status ACTIVE|EXPIRED|CANCELED, source ADMIN|REQUEST_APPROVAL|REDEMPTION|PURCHASE|LEGACY, period start/end, activated/canceled, price snapshot + currency), FKs, CHECKs, partial unique index (one ACTIVE per user), idempotent backfill of one CUSTOM term per stored PRO/PREMIUM user (expiry copied exactly, price NULL, source from latest audit action). `users`, audit, requests, redemption untouched.
+- `SubscriptionTerm` (immutable entity), `SubscriptionTermRepository`, `SubscriptionTermService` (calendar `periodEnd` anchored, `newTerm` with catalogue price snapshot, `newCustomTerm`; inactive plans like MAX rejected). Not wired into admin/approval/redemption flows (3C-3B). `users.subscription_*` remains the effective-plan source.
+- Tests (NOT RUN): `SubscriptionTermTest`. Docs: `docs/SUBSCRIPTION_TERMS_3C3A.md`, `docs/LOCAL_VERIFICATION_CHECKLIST_3C3A.md`.
+- Next: 3C-3B per `FORMA_AI_3C3A_TO_3C3B_HANDOFF.md`.

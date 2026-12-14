@@ -319,7 +319,7 @@ public class CoachConversationService {
                 case BUSY, OVERLOADED -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, CoachService.BUSY);
                 case TOO_MANY_REQUESTS ->
                         new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, CoachService.TOO_MANY_IN_FLIGHT);
-                case NOT_CONFIGURED, MISCONFIGURED ->
+                case NOT_CONFIGURED, MISCONFIGURED, BUDGET_EXHAUSTED ->
                         new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, CoachService.UNAVAILABLE);
                 case FAILED -> new ResponseStatusException(HttpStatus.BAD_GATEWAY, CoachService.COULD_NOT_ANSWER);
             };
@@ -383,8 +383,8 @@ public class CoachConversationService {
 
     private String limitMessage(UserPlan plan) {
         PlanLimits free = plans.forPlan(UserPlan.FREE);
-        PlanLimits premium = plans.forPlan(UserPlan.PREMIUM);
-        if (plan == UserPlan.PREMIUM) {
+        PlanLimits premium = plans.forPlan(UserPlan.PRO);
+        if (plan == UserPlan.PRO) {
             return "You have used all " + premium.dailyMessages()
                     + " coach messages for today. They reset tomorrow.";
         }

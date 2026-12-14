@@ -1,6 +1,7 @@
 package com.ft.forma.service;
 
 import com.ft.forma.dto.SubscriptionDtos.*;
+import com.ft.forma.entity.identity.PlanCodes;
 import com.ft.forma.entity.identity.User;
 import com.ft.forma.entity.subscription.SubscriptionAudit;
 import com.ft.forma.entity.subscription.SubscriptionAudit.Action;
@@ -162,7 +163,7 @@ public class SubscriptionService {
         return AdminRequestView.from(r, brief(queries.user(r.getUserId()).orElse(null), r.getUserId(), clock.instant()));
     }
 
-    /** ACTIVATE (set Premium until a date, from now), EXTEND (add time to an existing Premium), DEACTIVATE. */
+    /** ACTIVATE (set Pro until a date, from now), EXTEND (add time to an existing Pro), DEACTIVATE. */
     @Transactional
     public AdminUserSubscriptionView changeSubscription(UUID adminId, UUID userId, SubscriptionChangeBody body) {
         Action action = switch (body.action().trim().toUpperCase(Locale.ROOT)) {
@@ -184,14 +185,14 @@ public class SubscriptionService {
                 applyGrant(user, expiry, adminId, Action.ACTIVATE, null, note, now);
             }
             case EXTEND -> {
-                if (!user.hasStoredPremium()) throw conflict("This user has no Forma Pro to extend. Use ACTIVATE.");
+                if (!user.hasStoredPro()) throw conflict("This user has no Forma Pro to extend. Use ACTIVATE.");
                 applyGrant(user, extendedExpiry(user, body.expiresAt(), body.durationDays(), now),
                         adminId, Action.EXTEND, null, note, now);
             }
             case DEACTIVATE -> {
-                if (!user.hasStoredPremium()) throw conflict("This user has no Forma Pro to deactivate.");
+                if (!user.hasStoredPro()) throw conflict("This user has no Forma Pro to deactivate.");
                 audit(user, adminId, Action.DEACTIVATE, null, "FREE", null, note, now);
-                user.revokePremium();
+                user.revokePro();
                 users.save(user);
             }
             default -> throw new IllegalStateException();
@@ -211,7 +212,7 @@ public class SubscriptionService {
     /**
      * Grants {@code durationDays} of Forma Pro for a redeemed code: from now when the user has no active Pro,
      * from the existing future expiry when Pro is active (never shortens). Writes the CODE_REDEEMED audit row from
-     * the user's pre-change values and then updates the plan through {@link User#grantPremium}, exactly like the
+     * the user's pre-change values and then updates the plan through {@link User#grantPro}, exactly like the
      * admin paths. Runs in the CALLER's transaction (MANDATORY): if anything later fails, the audit row and the plan
      * change roll back with the code redemption. The actor of the audit row is the redeeming user.
      *
@@ -226,7 +227,7 @@ public class SubscriptionService {
         users.lockById(userId).orElseThrow(SubscriptionService::userNotFound);
         User user = users.findById(userId).orElseThrow(SubscriptionService::userNotFound);
         Instant current = user.getSubscriptionExpiresAt();
-        boolean active = user.hasStoredPremium() && (current == null || current.isAfter(now));
+        boolean active = user.hasStoredPro() && (current == null || current.isAfter(now));
         if (active && current == null) {
             throw conflict("Your Forma Pro does not have an end date, so this code was not used.");
         }
@@ -235,8 +236,8 @@ public class SubscriptionService {
         if (newExpiry.isAfter(now.plus(MAX_FUTURE_DAYS, ChronoUnit.DAYS))) {
             throw conflict("This code would extend your Forma Pro beyond the maximum of about 5 years, so it was not used.");
         }
-        audit(user, userId, Action.CODE_REDEEMED, null, "PREMIUM", newExpiry, "Redemption code " + codeId, now);
-        user.grantPremium(newExpiry);
+        audit(user, userId, Action.CODE_REDEEMED, null, PlanCodes.PRO, newExpiry, "Redemption code " + codeId, now);
+        user.grantPro(newExpiry);
         users.save(user);
         return new CodeGrant(newExpiry, active);
     }
@@ -258,8 +259,8 @@ public class SubscriptionService {
     }
 
     private void applyGrant(User user, Instant newExpiry, UUID adminId, Action action, UUID requestId, String note, Instant now) {
-        audit(user, adminId, action, requestId, "PREMIUM", newExpiry, note, now);
-        user.grantPremium(newExpiry);
+        audit(user, adminId, action, requestId, PlanCodes.PRO, newExpiry, note, now);
+        user.grantPro(newExpiry);
         users.save(user);
     }
 
@@ -267,18 +268,18 @@ public class SubscriptionService {
     private void audit(User user, UUID adminId, Action action, UUID requestId, String newPlan,
                        Instant newExpiry, String note, Instant now) {
         audits.save(new SubscriptionAudit(user.getId(), adminId, action,
-                user.hasStoredPremium() ? "PREMIUM" : "FREE", user.getSubscriptionExpiresAt(),
+                user.hasStoredPro() ? PlanCodes.PRO : "FREE", user.getSubscriptionExpiresAt(),
                 newPlan, newExpiry, requestId, note, now));
     }
 
     /**
      * New expiry for approve / EXTEND. Exactly one of explicit / days.
-     * days: added to the current expiry while Premium is active, otherwise to now.
+     * days: added to the current expiry while Pro is active, otherwise to now.
      * explicit: must be in the future and must not shorten an active subscription.
      */
     Instant extendedExpiry(User user, Instant explicit, Integer days, Instant now) {
         requireExactlyOne(explicit, days);
-        boolean active = user.hasStoredPremium()
+        boolean active = user.hasStoredPro()
                 && (user.getSubscriptionExpiresAt() == null || user.getSubscriptionExpiresAt().isAfter(now));
         Instant current = user.getSubscriptionExpiresAt();
         if (explicit != null) {
@@ -312,21 +313,21 @@ public class SubscriptionService {
 
     /** "ACTIVE" | "EXPIRED" | "NONE", from the stored plan/expiry (same rule as User.getEffectivePlan). */
     public static String stateOf(String storedPlan, Instant expiresAt, Instant now) {
-        if (!"PREMIUM".equalsIgnoreCase(storedPlan)) return "NONE";
+        if (!PlanCodes.isPro(storedPlan)) return "NONE";
         return expiresAt == null || expiresAt.isAfter(now) ? "ACTIVE" : "EXPIRED";
     }
 
     private static UserBrief brief(User u, Instant now) {
-        String state = stateOf(u.hasStoredPremium() ? "PREMIUM" : null, u.getSubscriptionExpiresAt(), now);
+        String state = stateOf(u.hasStoredPro() ? PlanCodes.PRO : null, u.getSubscriptionExpiresAt(), now);
         return new UserBrief(u.getId().toString(), u.getPublicId(), u.getName(), u.getEmail(),
-                "ACTIVE".equals(state) ? "PREMIUM" : "FREE", state, u.getSubscriptionExpiresAt());
+                "ACTIVE".equals(state) ? PlanCodes.PRO : "FREE", state, u.getSubscriptionExpiresAt());
     }
 
     private static UserBrief brief(UserRow u, UUID fallbackId, Instant now) {
         if (u == null) return new UserBrief(fallbackId.toString(), null, null, null, "FREE", "NONE", null);
         String state = stateOf(u.subscriptionPlan(), u.subscriptionExpiresAt(), now);
         return new UserBrief(u.id().toString(), u.publicId(), u.name(), u.email(),
-                "ACTIVE".equals(state) ? "PREMIUM" : "FREE", state, u.subscriptionExpiresAt());
+                "ACTIVE".equals(state) ? PlanCodes.PRO : "FREE", state, u.subscriptionExpiresAt());
     }
 
     private static PageRequest pageable(Integer page, Integer size, int max) {

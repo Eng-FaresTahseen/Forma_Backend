@@ -64,7 +64,7 @@ class VisionRequestTest {
         var router = new AiRouter(List.of(groq, gem), table, new ProviderHealthTracker(clock),
                 AiRouter.Settings.defaults(), AiUsageRecorder.NOOP, clock);
 
-        AiResponse r = router.generate(new AiRouter.CallContext(UUID.randomUUID(), UserPlan.PREMIUM, "FOOD_IMAGE_ANALYSIS"),
+        AiResponse r = router.generate(new AiRouter.CallContext(UUID.randomUUID(), UserPlan.PRO, "FOOD_IMAGE_ANALYSIS"),
                 visionRequest());
         assertEquals("ok", r.text());
         assertEquals(List.of("llama-4-scout-x"), groq.modelsCalled);   // never the 8b text model
@@ -79,9 +79,9 @@ class VisionRequestTest {
         var router = new AiRouter(List.of(groq), table, new ProviderHealthTracker(clock),
                 AiRouter.Settings.defaults(), AiUsageRecorder.NOOP, clock);
 
-        assertFalse(router.hasConfiguredProvider(UserPlan.PREMIUM, AiCapability.VISION));
+        assertFalse(router.hasConfiguredProvider(UserPlan.PRO, AiCapability.VISION));
         var ex = assertThrows(AiUnavailableException.class, () ->
-                router.generate(new AiRouter.CallContext(UUID.randomUUID(), UserPlan.PREMIUM, "F"), visionRequest()));
+                router.generate(new AiRouter.CallContext(UUID.randomUUID(), UserPlan.PRO, "F"), visionRequest()));
         assertEquals(AiUnavailableException.Reason.NOT_CONFIGURED, ex.reason());
         assertTrue(groq.modelsCalled.isEmpty());
     }
@@ -94,7 +94,7 @@ class VisionRequestTest {
         var usage = new TestSupport.RecordingUsage();
         var router = new AiRouter(List.of(gem), table, new ProviderHealthTracker(clock),
                 AiRouter.Settings.defaults(), usage, clock);
-        router.generate(new AiRouter.CallContext(UUID.randomUUID(), UserPlan.PREMIUM, "FOOD_IMAGE_ANALYSIS"), visionRequest());
+        router.generate(new AiRouter.CallContext(UUID.randomUUID(), UserPlan.PRO, "FOOD_IMAGE_ANALYSIS"), visionRequest());
         assertEquals(1, usage.records.size());
         assertEquals(AiCapability.VISION, usage.records.get(0).capability());
         assertFalse(usage.records.get(0).toString().contains("base64"));

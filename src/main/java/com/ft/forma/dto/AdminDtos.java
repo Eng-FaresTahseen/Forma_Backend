@@ -9,7 +9,7 @@ public final class AdminDtos {
 
     /**
      * GET /api/admin/me: who the signed-in administrator is. role is the account role (USER or
-     * ADMIN); plan is the effective subscription plan (FREE or PREMIUM). They are independent.
+     * ADMIN); plan is the effective subscription plan (FREE or PRO). They are independent.
      */
     public record AdminMeResponse(
             String id,

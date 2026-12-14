@@ -21,6 +21,8 @@ public final class ProviderHealthTracker {
     private final Clock clock;
     private final Map<String, Long> modelUntil = new ConcurrentHashMap<>();
     private final Map<AiProviderType, Long> providerUntil = new ConcurrentHashMap<>();
+    /** 3B-3: models the provider itself told us (Retry-After) not to call yet. Never attempted until it passes. */
+    private final Map<String, Long> hardUntil = new ConcurrentHashMap<>();
 
     public ProviderHealthTracker(Clock clock) {
         this.clock = clock;
@@ -34,6 +36,17 @@ public final class ProviderHealthTracker {
 
     public void markRateLimited(ModelSpec spec, Duration rest) {
         restModel(spec, rest);
+    }
+
+    /** A 429 that carried Retry-After: rest the model AND refuse to call it at all until then (bounded by MAX_REST). */
+    public void markRateLimitedHard(ModelSpec spec, Duration rest) {
+        restModel(spec, rest);
+        hardUntil.merge(spec.id(), clock.millis() + cap(rest).toMillis(), Math::max);
+    }
+
+    /** True while a provider-supplied Retry-After is still running for this model. */
+    public boolean isHardResting(ModelSpec spec) {
+        return hardUntil.getOrDefault(spec.id(), 0L) > clock.millis();
     }
 
     public void markBadRequest(ModelSpec spec, Duration rest) {

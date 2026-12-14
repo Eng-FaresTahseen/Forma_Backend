@@ -57,4 +57,14 @@ public class CoachQuotaService {
     public int usedToday(UUID userId) {
         return repository.findCount(userId, today()).orElse(0);
     }
+
+    /** Start of "today" (the same day the message allowance uses) as a UTC instant. */
+    public java.time.Instant periodStart() {
+        return today().atStartOfDay(zone).toInstant();
+    }
+
+    /** Start of tomorrow, the exclusive end of today's period. */
+    public java.time.Instant periodEnd() {
+        return today().plusDays(1).atStartOfDay(zone).toInstant();
+    }
 }

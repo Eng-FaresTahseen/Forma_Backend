@@ -36,13 +36,13 @@ public class User {
     private Instant createdAt;
 
     /**
-     * "PREMIUM" or empty. Deliberately nullable with no default: the column is added to a
+     * "PRO" (legacy "PREMIUM" until migration 013) or empty. Deliberately nullable with no default: the column is added to a
      * table that already has users, and an empty value simply means FREE.
      */
     @Column(name = "subscription_plan", length = 16)
     private String subscriptionPlan;
 
-    /** Empty = no expiry. After this moment a PREMIUM user is treated as FREE again. */
+    /** Empty = no expiry. After this moment a PRO user is treated as FREE again. */
     @Column(name = "subscription_expires_at")
     private Instant subscriptionExpiresAt;
 
@@ -107,11 +107,10 @@ public class User {
         return role == null ? UserRole.USER : role;
     }
 
-    /** The plan that applies right now (an expired PREMIUM counts as FREE). */
+    /** The plan that applies right now (an expired PRO counts as FREE; a stored MAX has no entitlements yet = FREE). */
     public UserPlan getEffectivePlan() {
-        boolean premium = "PREMIUM".equalsIgnoreCase(subscriptionPlan);
         boolean active = subscriptionExpiresAt == null || subscriptionExpiresAt.isAfter(Instant.now());
-        return premium && active ? UserPlan.PREMIUM : UserPlan.FREE;
+        return PlanCodes.toUserPlan(subscriptionPlan) == UserPlan.PRO && active ? UserPlan.PRO : UserPlan.FREE;
     }
 
     /** Stored expiry of the subscription (null = none / no expiry). Read-only for callers. */
@@ -119,22 +118,22 @@ public class User {
         return subscriptionExpiresAt;
     }
 
-    /** True when the stored plan is PREMIUM, whether or not it has expired. */
-    public boolean hasStoredPremium() {
-        return "PREMIUM".equalsIgnoreCase(subscriptionPlan);
+    /** True when the stored plan is PRO (or legacy PREMIUM), whether or not it has expired. */
+    public boolean hasStoredPro() {
+        return PlanCodes.isPro(subscriptionPlan);
     }
 
     /**
      * The ONLY write path for the plan (Milestone 2C-3). Called by SubscriptionService inside an
      * audited, ADMIN-only transaction; no request DTO is ever mapped onto this entity.
      */
-    public void grantPremium(Instant expiresAt) {
-        this.subscriptionPlan = "PREMIUM";
+    public void grantPro(Instant expiresAt) {
+        this.subscriptionPlan = PlanCodes.PRO;
         this.subscriptionExpiresAt = expiresAt;
     }
 
     /** Back to FREE: clears plan and expiry (the history lives in subscription_audit). */
-    public void revokePremium() {
+    public void revokePro() {
         this.subscriptionPlan = null;
         this.subscriptionExpiresAt = null;
     }

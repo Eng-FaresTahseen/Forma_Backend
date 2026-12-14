@@ -45,21 +45,21 @@ class ImageQuotaServiceTest {
         assertFalse(q.reserve(user, UserPlan.FREE));
         verifyNoMoreInteractions(repo);
         assertEquals(0, q.dailyLimit(UserPlan.FREE));
-        assertEquals(5, q.dailyLimit(UserPlan.PREMIUM));
+        assertEquals(5, q.dailyLimit(UserPlan.PRO));
     }
 
     @Test
     void premiumStopsAtTheLimitAndRefundGivesOneBack() {
         AtomicInteger counter = new AtomicInteger();
         ImageQuotaService q = new ImageQuotaService(atomicFake(counter), "UTC", 0, 2);
-        assertTrue(q.reserve(user, UserPlan.PREMIUM));
-        assertTrue(q.reserve(user, UserPlan.PREMIUM));
-        assertFalse(q.reserve(user, UserPlan.PREMIUM));
-        assertEquals(0, q.status(user, UserPlan.PREMIUM).remaining());
+        assertTrue(q.reserve(user, UserPlan.PRO));
+        assertTrue(q.reserve(user, UserPlan.PRO));
+        assertFalse(q.reserve(user, UserPlan.PRO));
+        assertEquals(0, q.status(user, UserPlan.PRO).remaining());
 
         q.refund(user);
-        assertEquals(1, q.status(user, UserPlan.PREMIUM).remaining());
-        assertTrue(q.reserve(user, UserPlan.PREMIUM));
+        assertEquals(1, q.status(user, UserPlan.PRO).remaining());
+        assertTrue(q.reserve(user, UserPlan.PRO));
     }
 
     @Test
@@ -73,7 +73,7 @@ class ImageQuotaServiceTest {
         for (int i = 0; i < 40; i++) {
             fs.add(pool.submit(() -> {
                 go.await();
-                if (q.reserve(user, UserPlan.PREMIUM)) granted.incrementAndGet();
+                if (q.reserve(user, UserPlan.PRO)) granted.incrementAndGet();
                 return null;
             }));
         }

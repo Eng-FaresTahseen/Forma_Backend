@@ -64,7 +64,7 @@ class FoodAnalysisServiceTest {
 
     @Test
     void anInvalidImageIsRejectedWithoutChargingQuota() {
-        plan(UserPlan.PREMIUM, 5);
+        plan(UserPlan.PRO, 5);
         var e = failure(() -> service.analyze(userId, "not an image".getBytes(), "image/jpeg", "a.jpg", null));
         assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
         var mismatch = failure(() -> service.analyze(userId, JPEG, "image/png", "a.png", null));
@@ -75,8 +75,8 @@ class FoodAnalysisServiceTest {
 
     @Test
     void noVisionModelConfiguredIs503AndChargesNothing() {
-        plan(UserPlan.PREMIUM, 5);
-        when(router.hasConfiguredProvider(UserPlan.PREMIUM, AiCapability.VISION)).thenReturn(false);
+        plan(UserPlan.PRO, 5);
+        when(router.hasConfiguredProvider(UserPlan.PRO, AiCapability.VISION)).thenReturn(false);
         var e = failure(() -> service.analyze(userId, JPEG, "image/jpeg", "a.jpg", null));
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, e.getStatusCode());
         verify(quota, never()).reserve(any(), any());
@@ -84,8 +84,8 @@ class FoodAnalysisServiceTest {
 
     @Test
     void anExhaustedQuotaIs429NoProviderCallAndNoRefund() {
-        plan(UserPlan.PREMIUM, 5);
-        when(quota.reserve(userId, UserPlan.PREMIUM)).thenReturn(false);
+        plan(UserPlan.PRO, 5);
+        when(quota.reserve(userId, UserPlan.PRO)).thenReturn(false);
         var e = failure(() -> service.analyze(userId, JPEG, "image/jpeg", "a.jpg", null));
         assertEquals(HttpStatus.TOO_MANY_REQUESTS, e.getStatusCode());
         verify(router, never()).generate(any(), any());
@@ -94,12 +94,12 @@ class FoodAnalysisServiceTest {
 
     @Test
     void premiumSuccessChargesOnceUsesAVisionRequestAndReturnsTheImageQuota() {
-        plan(UserPlan.PREMIUM, 5);
+        plan(UserPlan.PRO, 5);
         when(router.generate(any(), any())).thenReturn(reply(GOOD));
 
         FoodAnalysisResponse r = service.analyze(userId, JPEG, "image/jpeg", "meal.jpg", "lunch");
         assertEquals(ResponseType.FOOD_ANALYSIS, r.type());
-        assertEquals("PREMIUM", r.plan());
+        assertEquals("PRO", r.plan());
         assertEquals(4, r.remaining());
         assertEquals(5, r.dailyLimit());
         assertEquals(95, r.data().totals().caloriesKcal());
@@ -112,15 +112,15 @@ class FoodAnalysisServiceTest {
         assertEquals(AiCapability.VISION, req.getValue().capability());
         assertEquals(1, req.getValue().images().size());
         assertEquals("FOOD_IMAGE_ANALYSIS", ctx.getValue().feature());
-        assertEquals(UserPlan.PREMIUM, ctx.getValue().plan());
+        assertEquals(UserPlan.PRO, ctx.getValue().plan());
         assertFalse(req.getValue().toString().contains("/9j/"), "no base64 in the request's string form");
-        verify(quota, times(1)).reserve(userId, UserPlan.PREMIUM);
+        verify(quota, times(1)).reserve(userId, UserPlan.PRO);
         verify(quota, never()).refund(any());
     }
 
     @Test
     void aProviderFailureRefundsExactlyOnce() {
-        plan(UserPlan.PREMIUM, 5);
+        plan(UserPlan.PRO, 5);
         when(router.generate(any(), any())).thenThrow(new AiUnavailableException(AiUnavailableException.Reason.FAILED, "x"));
         var e = failure(() -> service.analyze(userId, JPEG, "image/jpeg", "a.jpg", null));
         assertEquals(HttpStatus.BAD_GATEWAY, e.getStatusCode());
@@ -129,7 +129,7 @@ class FoodAnalysisServiceTest {
 
     @Test
     void busyAndNotConfiguredAre503AndRefund() {
-        plan(UserPlan.PREMIUM, 5);
+        plan(UserPlan.PRO, 5);
         when(router.generate(any(), any())).thenThrow(new AiUnavailableException(AiUnavailableException.Reason.BUSY, "x"));
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE,
                 failure(() -> service.analyze(userId, JPEG, "image/jpeg", "a.jpg", null)).getStatusCode());
@@ -138,7 +138,7 @@ class FoodAnalysisServiceTest {
 
     @Test
     void aContentRefusalIs422AndRefunds() {
-        plan(UserPlan.PREMIUM, 5);
+        plan(UserPlan.PRO, 5);
         when(router.generate(any(), any())).thenThrow(new AiProviderException(FailureKind.BLOCKED, "blocked"));
         var e = failure(() -> service.analyze(userId, JPEG, "image/jpeg", "a.jpg", null));
         assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, e.getStatusCode());
@@ -147,7 +147,7 @@ class FoodAnalysisServiceTest {
 
     @Test
     void aRepairIsTextOnlyCostsNoExtraQuotaAndSucceeds() {
-        plan(UserPlan.PREMIUM, 5);
+        plan(UserPlan.PRO, 5);
         when(router.generate(any(), any())).thenReturn(reply("sorry, here is prose"), reply(GOOD));
 
         FoodAnalysisResponse r = service.analyze(userId, JPEG, "image/jpeg", "a.jpg", null);
@@ -158,13 +158,13 @@ class FoodAnalysisServiceTest {
         assertEquals(AiCapability.VISION, req.getAllValues().get(0).capability());
         assertEquals(AiCapability.TEXT, req.getAllValues().get(1).capability());
         assertTrue(req.getAllValues().get(1).images().isEmpty(), "the repair must not re-send the photo");
-        verify(quota, times(1)).reserve(userId, UserPlan.PREMIUM);
+        verify(quota, times(1)).reserve(userId, UserPlan.PRO);
         verify(quota, never()).refund(any());
     }
 
     @Test
     void anAnswerThatStaysInvalidIs502AndRefundsOnce() {
-        plan(UserPlan.PREMIUM, 5);
+        plan(UserPlan.PRO, 5);
         when(router.generate(any(), any())).thenReturn(reply("nope"));
         var e = failure(() -> service.analyze(userId, JPEG, "image/jpeg", "a.jpg", null));
         assertEquals(HttpStatus.BAD_GATEWAY, e.getStatusCode());
@@ -174,7 +174,7 @@ class FoodAnalysisServiceTest {
 
     @Test
     void aTooLongNoteIs400AndChargesNothing() {
-        plan(UserPlan.PREMIUM, 5);
+        plan(UserPlan.PRO, 5);
         var e = failure(() -> service.analyze(userId, JPEG, "image/jpeg", "a.jpg", "x".repeat(301)));
         assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
         verify(quota, never()).reserve(any(), any());
@@ -183,7 +183,7 @@ class FoodAnalysisServiceTest {
     @Test
     void theUsersPlanComesFromTheDatabaseOnly() {
         // analyze() has no plan parameter at all: the only source is User.getEffectivePlan().
-        plan(UserPlan.PREMIUM, 5);
+        plan(UserPlan.PRO, 5);
         when(router.generate(any(), any())).thenReturn(reply(GOOD));
         service.analyze(userId, JPEG, "image/jpeg", "a.jpg", null);
         verify(users, atLeastOnce()).findById(userId);
