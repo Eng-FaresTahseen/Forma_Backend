@@ -20,6 +20,7 @@ The latest source ZIP is authoritative if this ledger and code disagree. Update 
 - 2C-3 adds no environment variables.
 - Roles (2C-2): `FORMA_BOOTSTRAP_ADMIN_USER_ID` (optional; UUID of an existing account; first-admin bootstrap, see `docs/ROLES_AND_ADMIN.md`)
 - App updates (2C-5): `GITHUB_RELEASE_OWNER`, `GITHUB_RELEASE_REPO`, `GITHUB_RELEASE_ASSET_NAME` (public repo, no token; read via `github.release.*` properties; placeholders in `.env.example`)
+- Startup tuning (Vercel startup audit, all optional, defaults keep old behaviour): `JAVA_OPTS`, `JPA_DDL_AUTO`, `JPA_BOOTSTRAP_MODE`. DB credentials may be given as `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD` instead of inside `DATABASE_URL`.
 
 ## Phase status
 | Phase | Status | Source/report/handoff | Notes |
@@ -287,3 +288,9 @@ Verification legend as before: **implemented** = code written; **statically revi
 - Policies: plan change immediate, no proration, old term CANCELED and kept; extension moves the same term's end (snapshot untouched); sources PURCHASE/LEGACY refused; MAX/FREE/unknown plans refused; `users.*` still the effective-plan source; no scheduler (lazy closing of stale ACTIVE terms).
 - Tests (NOT RUN): `SubscriptionLifecycleTest` (10) + `LifecycleTestSupport`; two existing tests' constructor lines updated. Docs: `docs/SUBSCRIPTION_LIFECYCLE_3C3B.md`, `docs/LOCAL_VERIFICATION_CHECKLIST_3C3B.md`.
 - Next: 3C-3C per `FORMA_AI_3C3B_TO_3C3C_HANDOFF.md`.
+
+## Vercel startup audit (Dec 2026) (static review only; Maven/Docker/Vercel NOT RUN)
+- Symptom: Vercel `could not connect to $PORT=80` (~28.5 s window). Finding: not a hang; cold start exceeds the window on a 1 vCPU function. Spring Boot binds the port after all beans; runners/@Scheduled are after the bind and are not the cause. Evidence and timeline: `docs/VERCEL_STARTUP_AUDIT.md`.
+- Changes: `JAVA_OPTS` (C1-only JIT + serial GC) in `Dockerfile` and `Dockerfile.vercel`; `application.properties`: `ddl-auto=${JPA_DDL_AUTO:update}`, `spring.data.jpa.repositories.bootstrap-mode=${JPA_BOOTSTRAP_MODE:default}` (both default to the old behaviour), `logging.level.org.hibernate.orm.connections.pooling=WARN`. No Java source changed.
+- Security: the JDBC URL (with credentials) was logged by Hibernate at INFO; the database password must be rotated and moved out of `DATABASE_URL` (see the audit doc). Never paste log exports containing the URL.
+- Open: whether the flags alone are enough is unmeasured; next steps `JPA_BOOTSTRAP_MODE=deferred` (Preview first) and `JPA_DDL_AUTO=none` after a `validate` run, per the audit doc.
