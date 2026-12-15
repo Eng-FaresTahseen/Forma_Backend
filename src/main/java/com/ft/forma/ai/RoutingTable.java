@@ -19,6 +19,9 @@ import java.util.Map;
  *
  * Vision chains keep only models the {@link CapabilityDetector} says can see images. If a
  * vision chain is not configured it is derived from the text chain.
+ *
+ * MAX has its own optional chains (AI_ROUTE_MAX_TEXT / AI_ROUTE_MAX_VISION). When they are blank MAX uses exactly the
+ * PRO chains, so enabling MAX never introduces a model or provider that has not been configured for PRO.
  */
 public final class RoutingTable {
 
@@ -32,10 +35,24 @@ public final class RoutingTable {
             String freeVision, String premiumVision,
             CapabilityDetector detector
     ) {
+        this(freeText, premiumText, freeVision, premiumVision, "", "", detector);
+    }
+
+    public RoutingTable(
+            String freeText, String premiumText,
+            String freeVision, String premiumVision,
+            String maxText, String maxVision,
+            CapabilityDetector detector
+    ) {
         text.put(UserPlan.FREE, parse(freeText, detector, false));
         text.put(UserPlan.PRO, parse(premiumText, detector, false));
         vision.put(UserPlan.FREE, visionChain(freeVision, text.get(UserPlan.FREE), detector));
         vision.put(UserPlan.PRO, visionChain(premiumVision, text.get(UserPlan.PRO), detector));
+        boolean ownText = maxText != null && !maxText.isBlank();
+        boolean ownVision = maxVision != null && !maxVision.isBlank();
+        text.put(UserPlan.MAX, ownText ? parse(maxText, detector, false) : text.get(UserPlan.PRO));
+        vision.put(UserPlan.MAX, ownVision ? parse(maxVision, detector, true)
+                : ownText ? visionChain("", text.get(UserPlan.MAX), detector) : vision.get(UserPlan.PRO));
     }
 
     public List<ModelSpec> chain(UserPlan plan, AiCapability capability) {

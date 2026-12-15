@@ -30,8 +30,8 @@ public class AdminQueryRepository {
     public record AiFilter(Instant from, Instant toExclusive, UUID userId, String provider, String model,
                            String plan, String feature, String capability, Boolean success, String failureKind) {}
 
-    /** Stored Forma Pro: PRO, or the legacy PREMIUM spelling (rows not yet migrated by 013 still count). */
-    private static final String PRO = "upper(subscription_plan) IN ('PRO','PREMIUM')";
+    /** Stored paid plan: PRO (or the legacy PREMIUM spelling, rows not yet migrated by 013) or the internal MAX tier. */
+    private static final String PRO = "upper(subscription_plan) IN ('PRO','PREMIUM','MAX')";
     private static final String ACTIVE = "(" + PRO + " AND (subscription_expires_at IS NULL OR subscription_expires_at > :now))";
     private static final String EXPIRED = "(" + PRO + " AND subscription_expires_at IS NOT NULL AND subscription_expires_at <= :now)";
 
@@ -237,7 +237,13 @@ public class AdminQueryRepository {
             w.append(" AND (lower(email) LIKE :q ESCAPE '\\' OR lower(name) LIKE :q ESCAPE '\\' OR lower(public_id) LIKE :q ESCAPE '\\')");
             p.addValue("q", "%" + escapeLike(f.q().toLowerCase(Locale.ROOT)) + "%");
         }
-        if ("PRO".equals(f.plan()) || "ACTIVE".equals(f.subscription())) w.append(" AND ").append(ACTIVE);
+        if ("PRO".equals(f.plan())) {
+            w.append(" AND ").append(ACTIVE).append(" AND upper(subscription_plan) IN ('PRO','PREMIUM')");
+        } else if ("MAX".equals(f.plan())) {
+            w.append(" AND ").append(ACTIVE).append(" AND upper(subscription_plan) = 'MAX'");
+        } else if ("ACTIVE".equals(f.subscription())) {
+            w.append(" AND ").append(ACTIVE);
+        }
         if ("FREE".equals(f.plan())) w.append(" AND NOT coalesce(").append(ACTIVE).append(", false)");
         if ("EXPIRED".equals(f.subscription())) w.append(" AND ").append(EXPIRED);
         if ("NONE".equals(f.subscription())) w.append(" AND NOT coalesce(").append(PRO).append(", false)");

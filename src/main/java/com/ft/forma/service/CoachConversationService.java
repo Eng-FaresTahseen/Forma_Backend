@@ -384,8 +384,8 @@ public class CoachConversationService {
     private String limitMessage(UserPlan plan) {
         PlanLimits free = plans.forPlan(UserPlan.FREE);
         PlanLimits premium = plans.forPlan(UserPlan.PRO);
-        if (plan == UserPlan.PRO) {
-            return "You have used all " + premium.dailyMessages()
+        if (plan != null && plan.isPaid()) {
+            return "You have used all " + plans.forPlan(plan).dailyMessages()
                     + " coach messages for today. They reset tomorrow.";
         }
         return "You have used all " + free.dailyMessages() + " free coach messages for today. "

@@ -18,7 +18,8 @@ import java.util.List;
  * Inserts the initial FREE / PRO / MAX catalogue rows that are MISSING (idempotent; never updates a row, so
  * edits made in the database survive). Migration 013 seeds the same rows in SQL; this runner covers databases
  * whose schema Hibernate created without running the script. Prices come from configuration (plans.seed.*),
- * not from business logic. MAX is seeded inactive, hidden and not purchasable, without a price.
+ * not from business logic. MAX is seeded ACTIVE (so an administrator can assign it) but hidden and NOT purchasable, at
+ * price 0.00: it is an internal testing tier, so a term needs a price snapshot but nobody is ever charged for it.
  */
 @Component
 @Order(10)
@@ -47,8 +48,9 @@ public class PlanCatalogueSeeder implements ApplicationRunner {
                         true, true, false, 10, currency, BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2)),
                 new PlanDefinition(PlanCodes.PRO, "Forma Pro", "Forma Pro: higher AI coach limits and food-photo analysis.",
                         true, true, true, 20, currency, proMonthly, proAnnual),
-                new PlanDefinition(PlanCodes.MAX, "Forma Max", "Reserved for a future top tier. Not available yet.",
-                        false, false, false, 30, currency, null, null));
+                new PlanDefinition(PlanCodes.MAX, "Forma Max",
+                        "Internal top tier with higher AI limits. Assigned by administrators only; not for sale.",
+                        true, false, false, 30, currency, BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2)));
     }
 
     @Override

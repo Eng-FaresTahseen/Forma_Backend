@@ -29,6 +29,10 @@ import java.util.UUID;
 /**
  * The single application-level path that starts, extends, changes and ends a subscription (Milestone 3C-3B).
  *
+ * Plans: FREE is the absence of a subscription. A subscription is of a PAID tier (PRO, or MAX = the internal top tier). The tier is
+ * always read from the catalogue and the term, never from a client; a plan that is not purchasable (MAX) can only be granted by an
+ * administrator (source ADMIN). Nothing here compares against a particular tier except through {@link PlanCodes}.
+ *
  * It writes, in the CALLER's transaction (propagation MANDATORY, so a failure anywhere rolls back everything, including a
  * redemption-code state change): the {@code subscription_term} row, the effective plan on the user row
  * ({@code users.subscription_plan / subscription_expires_at}, still the source of the effective plan) and the
@@ -110,6 +114,11 @@ public class SubscriptionLifecycleService {
         requireGrantable(c);
         User user = lockedUser(c.userId());
         if (isActive(user, now)) {
+            // "Add time" never silently moves someone to (or extends) a different tier: a Pro code on an active Max is a 409.
+            if (!PlanCodes.normalize(c.planCode()).equals(user.getStoredPaidPlanCode())) {
+                throw SubscriptionService.conflict("This user already has an active subscription on a different plan. "
+                        + "An administrator can change the plan instead.");
+            }
             return doExtend(user, c.customEnd(), c.actorId(), c.auditAction(), c.requestId(), c.note(), now);
         }
         return doBegin(user, c, now);
@@ -131,7 +140,7 @@ public class SubscriptionLifecycleService {
         if (c.newInterval() == null || c.newInterval() == Interval.CUSTOM) {
             throw AdminAnalyticsService.bad("A plan change needs a MONTHLY or ANNUAL billing interval.");
         }
-        requirePlan(c.newPlanCode());
+        requirePlan(c.newPlanCode(), Source.ADMIN);   // a plan change is always an administrator action
         User user = lockedUser(c.userId());
         if (!isActive(user, now)) throw SubscriptionService.conflict("This user has no active subscription to change. Use activate.");
         SubscriptionTerm current = activeTermOrLegacy(user, now);
@@ -163,7 +172,7 @@ public class SubscriptionLifecycleService {
     public void deactivate(UUID userId, UUID actorId, String note) {
         Instant now = clock.instant();
         User user = lockedUser(userId);
-        if (!user.hasStoredPro()) throw SubscriptionService.conflict("This user has no Forma Pro to deactivate.");
+        if (!user.hasStoredPaidPlan()) throw SubscriptionService.conflict("This user has no Forma Pro to deactivate.");
         Optional<SubscriptionTerm> active = terms.findFirstByUserIdAndStatus(userId, Status.ACTIVE);
         audit(user, actorId, Action.DEACTIVATE, null, PlanCodes.FREE, null, active.orElse(null), note, now);
         active.ifPresent(t -> closeTerm(t, now));
@@ -200,7 +209,7 @@ public class SubscriptionLifecycleService {
         Instant termEnd = active.map(SubscriptionTerm::getCurrentPeriodEnd).orElse(null);
         boolean termDue = termEnd != null && !termEnd.isAfter(now);
         Instant stored = user.getSubscriptionExpiresAt();
-        boolean rowDue = user.hasStoredPro() && stored != null && !stored.isAfter(now);
+        boolean rowDue = user.hasStoredPaidPlan() && stored != null && !stored.isAfter(now);
         if (!termDue && !rowDue) return false;
 
         // 3C-3E1, fail closed: whichever side ended first, both records are brought to FREE in this one transaction. A still-valid ACTIVE
@@ -208,8 +217,10 @@ public class SubscriptionLifecycleService {
         // most ONE active term (uk_subterm_one_active) and it is this one, so there is no other valid subscription to keep. A user with a
         // valid row and no due term is never reached here (nothing due above).
         SubscriptionTerm term = active.orElse(null);
-        boolean reconciled = (term != null && !termDue) || (termDue && user.hasStoredPro() && !rowDue);
-        audits.save(new SubscriptionAudit(userId, SYSTEM_ACTOR, Action.EXPIRED, PlanCodes.PRO, termDue ? termEnd : stored,
+        boolean reconciled = (term != null && !termDue) || (termDue && user.hasStoredPaidPlan() && !rowDue);
+        String endedPlan = user.hasStoredPaidPlan() ? user.getStoredPaidPlanCode()
+                : term != null ? PlanCodes.normalize(term.getPlanCode()) : PlanCodes.PRO;
+        audits.save(new SubscriptionAudit(userId, SYSTEM_ACTOR, Action.EXPIRED, endedPlan, termDue ? termEnd : stored,
                 PlanCodes.FREE, null, null,
                 reconciled ? "Subscription period ended; subscription records were reconciled." : "Subscription period ended.", now,
                 term == null ? null : term.getId(),
@@ -220,7 +231,7 @@ public class SubscriptionLifecycleService {
             term.expire(now);
             terms.saveAndFlush(term);
         }
-        if (user.hasStoredPro()) {
+        if (user.hasStoredPaidPlan()) {
             user.revokePro();
             users.save(user);
         }
@@ -237,11 +248,11 @@ public class SubscriptionLifecycleService {
 
     private Outcome doBegin(User user, ActivationCommand c, Instant now) {
         SubscriptionTerm term = buildTerm(c, now);
-        audit(user, c.actorId(), c.auditAction(), c.requestId(), PlanCodes.PRO, term.getCurrentPeriodEnd(), term, c.note(), now);
+        audit(user, c.actorId(), c.auditAction(), c.requestId(), PlanCodes.normalize(term.getPlanCode()), term.getCurrentPeriodEnd(), term, c.note(), now);
         Optional<SubscriptionTerm> prior = terms.findFirstByUserIdAndStatus(user.getId(), Status.ACTIVE);
         prior.ifPresent(t -> closeTerm(t, now));        // flushed here, before the new ACTIVE row is inserted
         terms.save(term);
-        user.grantPro(term.getCurrentPeriodEnd());
+        user.grantPlan(term.getPlanCode(), term.getCurrentPeriodEnd());
         users.save(user);
         return Outcome.of(term, false, prior.isPresent());
     }
@@ -262,10 +273,10 @@ public class SubscriptionLifecycleService {
             throw SubscriptionService.conflict("The new end must be later than the current end (or the subscription records are out of sync; use activate).");
         }
         requireNotTooFar(newEnd, now);
-        audit(user, actorId, action, requestId, PlanCodes.PRO, newEnd, term, note, now);
+        audit(user, actorId, action, requestId, PlanCodes.normalize(term.getPlanCode()), newEnd, term, note, now);
         term.extendTo(newEnd, now);
         terms.save(term);
-        user.grantPro(newEnd);
+        user.grantPlan(term.getPlanCode(), newEnd);
         users.save(user);
         return Outcome.of(term, true, false);
     }
@@ -291,24 +302,32 @@ public class SubscriptionLifecycleService {
         return t;
     }
 
-    /** Plan exists, is active and is Forma Pro; interval and source are valid for an application-level grant. */
+    /** Plan exists, is active and is a paid tier; interval and source are valid for an application-level grant. */
     private void requireGrantable(ActivationCommand c) {
         if (c.interval() == null) throw AdminAnalyticsService.bad("A billing interval is required.");
         if (c.source() == null || c.source() == Source.PURCHASE || c.source() == Source.LEGACY) {
             throw AdminAnalyticsService.bad("This activation source is not allowed.");   // no payments yet; LEGACY is backfill-only
         }
         if (c.auditAction() == null) throw AdminAnalyticsService.bad("An audit action is required.");
-        requirePlan(c.planCode());
+        requirePlan(c.planCode(), c.source());
     }
 
-    private void requirePlan(String planCode) {
+    /**
+     * The plan must exist, be ACTIVE in the catalogue and be a paid tier (FREE is reached through deactivate). A plan that is not
+     * purchasable (the internal MAX tier) is grantable by an administrator only: requests, redemption codes and any future
+     * self-service path cannot hand it out. An inactive plan stays refused.
+     */
+    private void requirePlan(String planCode, Source source) {
         PlanDefinition plan;
         try {
-            plan = termService.requireActivePlan(planCode);
+            plan = termService.requireActivePlan(planCode);                 // unknown / inactive plan
         } catch (IllegalArgumentException e) {
-            throw AdminAnalyticsService.bad(e.getMessage());                 // unknown plan / inactive plan (MAX)
+            throw AdminAnalyticsService.bad(e.getMessage());
         }
-        if (!PlanCodes.isPro(plan.getCode())) throw AdminAnalyticsService.bad("Only Forma Pro can be activated.");
+        if (!PlanCodes.isPaidTier(plan.getCode())) throw AdminAnalyticsService.bad("Only a paid plan can be activated.");
+        if (!plan.isPurchasable() && source != Source.ADMIN) {
+            throw AdminAnalyticsService.bad("This plan can only be assigned by an administrator.");
+        }
     }
 
     private static void requireNotTooFar(Instant end, Instant now) {
@@ -319,7 +338,7 @@ public class SubscriptionLifecycleService {
 
     private static boolean isActive(User u, Instant now) {
         Instant exp = u.getSubscriptionExpiresAt();
-        return u.hasStoredPro() && (exp == null || exp.isAfter(now));
+        return u.hasStoredPaidPlan() && (exp == null || exp.isAfter(now));
     }
 
     /**
@@ -329,7 +348,7 @@ public class SubscriptionLifecycleService {
     private SubscriptionTerm activeTermOrLegacy(User user, Instant now) {
         Optional<SubscriptionTerm> active = terms.findFirstByUserIdAndStatus(user.getId(), Status.ACTIVE);
         if (active.isPresent()) return active.get();
-        SubscriptionTerm legacy = new SubscriptionTerm(user.getId(), PlanCodes.PRO, Interval.CUSTOM, Status.ACTIVE, Source.LEGACY,
+        SubscriptionTerm legacy = new SubscriptionTerm(user.getId(), user.getStoredPaidPlanCode(), Interval.CUSTOM, Status.ACTIVE, Source.LEGACY,
                 now, now, user.getSubscriptionExpiresAt(), now, null, null, now);
         terms.saveAndFlush(legacy);
         return legacy;
@@ -349,7 +368,7 @@ public class SubscriptionLifecycleService {
     private void audit(User user, UUID actorId, Action action, UUID requestId, String newPlan, Instant newExpiry,
                        SubscriptionTerm term, String note, Instant now) {
         audits.save(new SubscriptionAudit(user.getId(), actorId, action,
-                user.hasStoredPro() ? PlanCodes.PRO : PlanCodes.FREE, user.getSubscriptionExpiresAt(),
+                user.hasStoredPaidPlan() ? user.getStoredPaidPlanCode() : PlanCodes.FREE, user.getSubscriptionExpiresAt(),
                 newPlan, newExpiry, requestId, note, now,
                 term == null ? null : term.getId(),
                 term == null ? null : term.getBillingInterval().name(),

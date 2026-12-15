@@ -28,11 +28,24 @@ public final class PlanCodes {
         return PRO.equals(normalize(stored));
     }
 
+    /** True for a stored MAX value. */
+    public static boolean isMax(String stored) {
+        return MAX.equals(normalize(stored));
+    }
+
+    /** True for a stored plan above FREE (PRO, legacy PREMIUM or MAX), whether or not it has expired. */
+    public static boolean isPaidTier(String stored) {
+        return toUserPlan(stored).isPaid();
+    }
+
     /**
-     * Entitlement tier for a stored plan code. Only PRO maps to PRO. MAX (reserved, no entitlements until
-     * 3C-2/3C-3) and any unknown value fail safe to FREE.
+     * Entitlement tier for a stored plan code: PRO (and legacy PREMIUM) -> PRO, MAX -> MAX. Anything else, including
+     * an unknown value, fails safe to FREE.
      */
     public static UserPlan toUserPlan(String stored) {
-        return isPro(stored) ? UserPlan.PRO : UserPlan.FREE;
+        String code = normalize(stored);
+        if (PRO.equals(code)) return UserPlan.PRO;
+        if (MAX.equals(code)) return UserPlan.MAX;
+        return UserPlan.FREE;
     }
 }

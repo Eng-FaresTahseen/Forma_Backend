@@ -202,14 +202,14 @@ public class AdminAnalyticsService {
 
     static AdminUserSummary summary(UserRow u, Instant now) {
         String state = SubscriptionService.stateOf(u.subscriptionPlan(), u.subscriptionExpiresAt(), now);
-        String plan = "ACTIVE".equals(state) ? PlanCodes.PRO : "FREE";
+        String plan = "ACTIVE".equals(state) ? PlanCodes.normalize(u.subscriptionPlan()) : "FREE";
         return new AdminUserSummary(u.id().toString(), u.publicId(), u.name(), u.email(),
                 u.role() == null ? "USER" : u.role(), plan, state, u.subscriptionExpiresAt(), u.createdAt());
     }
 
-    /** FREE or PRO; the legacy spelling PREMIUM is still accepted as an alias of PRO. */
+    /** FREE, PRO or MAX; the legacy spelling PREMIUM is still accepted as an alias of PRO. */
     private static String planFilter(String plan) {
-        String v = upperEnum(plan, "plan", Set.of("FREE", "PRO", "PREMIUM"));
+        String v = upperEnum(plan, "plan", Set.of("FREE", "PRO", "PREMIUM", "MAX"));
         return PlanCodes.normalize(v);
     }
 

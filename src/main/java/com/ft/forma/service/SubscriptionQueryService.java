@@ -75,7 +75,7 @@ public class SubscriptionQueryService {
         UserRow u = queries.user(userId).orElseThrow(SubscriptionService::userNotFound);
         String state = SubscriptionService.stateOf(u.subscriptionPlan(), u.subscriptionExpiresAt(), now);
         boolean active = "ACTIVE".equals(state);
-        String plan = active ? PlanCodes.PRO : PlanCodes.FREE;
+        String plan = active ? PlanCodes.normalize(u.subscriptionPlan()) : PlanCodes.FREE;
         UserTermView term = !active ? null
                 : terms.findFirstByUserIdAndStatus(userId, SubscriptionTerm.Status.ACTIVE)
                         .map(t -> UserTermView.from(t, now)).orElse(null);
@@ -87,7 +87,7 @@ public class SubscriptionQueryService {
     public EntitlementsView myEntitlements(UUID userId) {
         UserRow u = queries.user(userId).orElseThrow(SubscriptionService::userNotFound);
         boolean active = "ACTIVE".equals(SubscriptionService.stateOf(u.subscriptionPlan(), u.subscriptionExpiresAt(), clock.instant()));
-        return entitlementsOf(active ? PlanCodes.PRO : PlanCodes.FREE);
+        return entitlementsOf(active ? PlanCodes.normalize(u.subscriptionPlan()) : PlanCodes.FREE);
     }
 
     @Transactional(readOnly = true)

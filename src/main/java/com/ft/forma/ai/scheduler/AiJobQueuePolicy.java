@@ -30,7 +30,7 @@ public final class AiJobQueuePolicy {
     }
 
     public static int boostSeconds(UserPlan plan, int premiumHeadStartSeconds) {
-        return plan == UserPlan.PRO ? Math.max(0, premiumHeadStartSeconds) : 0;
+        return plan != null && plan.isPaid() ? Math.max(0, premiumHeadStartSeconds) : 0;
     }
 
     /** The ids of the {@code free} tickets that should be granted next, best first. */

@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-/** Milestone 3C-1: plan catalogue records, PREMIUM->PRO aliasing, MAX reservation, role/plan independence. */
+/** Milestone 3C-1: plan catalogue records, PREMIUM->PRO aliasing, role/plan independence. MAX became an internal, hidden, admin-assigned tier in migration 021. */
 class PlanCatalogueTest {
 
     private static final BigDecimal MONTHLY = new BigDecimal("149");
@@ -35,7 +35,7 @@ class PlanCatalogueTest {
     // ---- FREE / PRO / MAX records ----
 
     @Test
-    void initialRecordsAreFreeProAndReservedMax() {
+    void initialRecordsAreFreeProAndInternalMax() {
         List<PlanDefinition> d = PlanCatalogueSeeder.defaults("EGP", MONTHLY, ANNUAL);
         assertEquals(List.of("FREE", "PRO", "MAX"), d.stream().map(PlanDefinition::getCode).toList());
 
@@ -53,11 +53,13 @@ class PlanCatalogueTest {
 
         PlanDefinition max = byCode(d, "MAX");
         assertEquals("Forma Max", max.getDisplayName());
-        assertFalse(max.isActive());
+        assertTrue(max.isActive(), "MAX is active so an administrator can assign it");
         assertFalse(max.isPublicVisible());
         assertFalse(max.isPurchasable());
         assertFalse(max.isAvailableForPurchase());
         assertFalse(max.isShownPublicly());
+        assertEquals(0, BigDecimal.ZERO.compareTo(max.getMonthlyPrice()), "internal tier: nobody is charged");
+        assertEquals(0, BigDecimal.ZERO.compareTo(max.getAnnualPrice()));
     }
 
     @Test
@@ -83,7 +85,7 @@ class PlanCatalogueTest {
         when(repo.existsById("MAX")).thenReturn(false);
         new PlanCatalogueSeeder(repo, "EGP", MONTHLY, ANNUAL).run(new DefaultApplicationArguments());
         verify(repo, times(1)).save(any());
-        verify(repo).save(argThat(p -> "MAX".equals(p.getCode()) && !p.isActive()));
+        verify(repo).save(argThat(p -> "MAX".equals(p.getCode()) && p.isActive() && !p.isPublicVisible() && !p.isPurchasable()));
     }
 
     @Test
@@ -96,7 +98,7 @@ class PlanCatalogueTest {
     // ---- catalogue service ----
 
     @Test
-    void publicPlansHideInactiveMaxAndMaxIsNotPurchasable() {
+    void publicPlansHideMaxAndMaxIsNotPurchasable() {
         PlanDefinitionRepository repo = mock(PlanDefinitionRepository.class);
         List<PlanDefinition> all = PlanCatalogueSeeder.defaults("EGP", MONTHLY, ANNUAL);
         when(repo.findAllByOrderByDisplayOrderAscCodeAsc()).thenReturn(all);
@@ -151,11 +153,20 @@ class PlanCatalogueTest {
     }
 
     @Test
-    void storedMaxHasNoEntitlementsYetAndFailsSafeToFree() {
-        User u = userWith("MAX", Instant.now().plusSeconds(3600));
-        assertEquals(UserPlan.FREE, u.getEffectivePlan());
-        assertFalse(u.hasStoredPro());
-        assertEquals(List.of(UserPlan.FREE, UserPlan.PRO), List.of(UserPlan.values()), "MAX is not an entitlement tier before 3C-2");
+    void storedMaxIsATierWhileActiveAndFallsBackToFreeWhenExpired() {
+        User active = userWith("MAX", Instant.now().plusSeconds(3600));
+        assertEquals(UserPlan.MAX, active.getEffectivePlan());
+        assertFalse(active.hasStoredPro(), "MAX is not PRO");
+        assertTrue(active.hasStoredPaidPlan());
+        assertEquals("MAX", active.getStoredPaidPlanCode());
+
+        User expired = userWith("MAX", Instant.now().minusSeconds(3600));
+        assertEquals(UserPlan.FREE, expired.getEffectivePlan(), "an expired MAX counts as FREE");
+
+        assertEquals(UserPlan.FREE, userWith("GOLD", null).getEffectivePlan(), "an unknown stored plan fails safe to FREE");
+        assertEquals(List.of(UserPlan.FREE, UserPlan.PRO, UserPlan.MAX), List.of(UserPlan.values()));
+        assertFalse(UserPlan.FREE.isPaid());
+        assertTrue(UserPlan.PRO.isPaid() && UserPlan.MAX.isPaid());
     }
 
     // ---- role vs plan ----

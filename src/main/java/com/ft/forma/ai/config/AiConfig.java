@@ -81,6 +81,8 @@ public class AiConfig {
             @Value("${ai.route.premium.text:}") String premiumText,
             @Value("${ai.route.free.vision:}") String freeVision,
             @Value("${ai.route.premium.vision:}") String premiumVision,
+            @Value("${ai.route.max.text:}") String maxText,
+            @Value("${ai.route.max.vision:}") String maxVision,
             @Value("${ai.groq.free-model:llama-3.1-8b-instant}") String groqFree,
             @Value("${ai.groq.premium-model:llama-3.3-70b-versatile}") String groqPremium,
             @Value("${ai.openrouter.model:" + OPENROUTER_DEFAULT_MODEL + "}") String openRouterModel
@@ -94,7 +96,8 @@ public class AiConfig {
         if (premiumText.isBlank()) {
             premiumText = "gemini:" + geminiPremium + ",groq:" + groqPremium + ",openrouter:" + openRouterModel;
         }
-        return new RoutingTable(freeText, premiumText, freeVision, premiumVision, detector);
+        // MAX: blank = the PRO chains (see RoutingTable); set AI_ROUTE_MAX_TEXT / AI_ROUTE_MAX_VISION only to give MAX its own models.
+        return new RoutingTable(freeText, premiumText, freeVision, premiumVision, maxText, maxVision, detector);
     }
 
     @Bean

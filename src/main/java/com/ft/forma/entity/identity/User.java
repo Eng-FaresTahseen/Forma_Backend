@@ -107,10 +107,10 @@ public class User {
         return role == null ? UserRole.USER : role;
     }
 
-    /** The plan that applies right now (an expired PRO counts as FREE; a stored MAX has no entitlements yet = FREE). */
+    /** The plan that applies right now: the stored paid tier (PRO or MAX) while it has not expired, otherwise FREE. */
     public UserPlan getEffectivePlan() {
         boolean active = subscriptionExpiresAt == null || subscriptionExpiresAt.isAfter(Instant.now());
-        return PlanCodes.toUserPlan(subscriptionPlan) == UserPlan.PRO && active ? UserPlan.PRO : UserPlan.FREE;
+        return active ? PlanCodes.toUserPlan(subscriptionPlan) : UserPlan.FREE;
     }
 
     /** Stored expiry of the subscription (null = none / no expiry). Read-only for callers. */
@@ -121,6 +121,27 @@ public class User {
     /** True when the stored plan is PRO (or legacy PREMIUM), whether or not it has expired. */
     public boolean hasStoredPro() {
         return PlanCodes.isPro(subscriptionPlan);
+    }
+
+    /** True when the stored plan is any paid tier (PRO, legacy PREMIUM or MAX), whether or not it has expired. */
+    public boolean hasStoredPaidPlan() {
+        return PlanCodes.isPaidTier(subscriptionPlan);
+    }
+
+    /** The stored paid plan code normalised (PRO or MAX); null when the user has none (FREE). */
+    public String getStoredPaidPlanCode() {
+        return hasStoredPaidPlan() ? PlanCodes.normalize(subscriptionPlan) : null;
+    }
+
+    /**
+     * Writes a paid tier (PRO or MAX) with its expiry. Like {@link #grantPro}, called only by the subscription lifecycle
+     * service inside an audited, ADMIN-only transaction. FREE and unknown codes are refused: FREE is {@link #revokePro()}.
+     */
+    public void grantPlan(String planCode, Instant expiresAt) {
+        String code = PlanCodes.normalize(planCode);
+        if (!PlanCodes.isPaidTier(code)) throw new IllegalArgumentException("Not a paid plan.");
+        this.subscriptionPlan = code;
+        this.subscriptionExpiresAt = expiresAt;
     }
 
     /**

@@ -294,3 +294,8 @@ Verification legend as before: **implemented** = code written; **statically revi
 - Changes: `JAVA_OPTS` (C1-only JIT + serial GC) in `Dockerfile` and `Dockerfile.vercel`; `application.properties`: `ddl-auto=${JPA_DDL_AUTO:update}`, `spring.data.jpa.repositories.bootstrap-mode=${JPA_BOOTSTRAP_MODE:default}` (both default to the old behaviour), `logging.level.org.hibernate.orm.connections.pooling=WARN`. No Java source changed.
 - Security: the JDBC URL (with credentials) was logged by Hibernate at INFO; the database password must be rotated and moved out of `DATABASE_URL` (see the audit doc). Never paste log exports containing the URL.
 - Open: whether the flags alone are enough is unmeasured; next steps `JPA_BOOTSTRAP_MODE=deferred` (Preview first) and `JPA_DDL_AUTO=none` after a `validate` run, per the audit doc.
+
+## AI backend readiness (MAX plan) - addendum
+* MAX is now an internal, admin-assigned paid tier (migration 021): hidden, not purchasable, price 0.00, AI entitlement 1,200,000 tokens / USD 1.05 per month, all features ENABLED, higher coach/image limits (provisional, about 3x PRO). Details, grant procedure and the AI configuration audit: `docs/AI_PLANS_AND_ENTITLEMENTS.md`.
+* `UserPlan` = FREE, PRO, MAX with `isPaid()`. The lifecycle service accepts paid tiers; non-purchasable plans are ADMIN-only; expired MAX falls back to FREE through the existing sweep.
+* Production blocker still open outside code: set `AI_BUDGET_DAILY_USD` and `AI_BUDGET_MONTHLY_USD` (ENFORCE mode).

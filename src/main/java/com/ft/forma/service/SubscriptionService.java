@@ -188,13 +188,13 @@ public class SubscriptionService {
                 lifecycle.activate(proGrant(userId, SubscriptionTerm.Source.ADMIN, expiry, adminId, Action.ACTIVATE, null, note, now));
             }
             case EXTEND -> {
-                if (!user.hasStoredPro()) throw conflict("This user has no Forma Pro to extend. Use ACTIVATE.");
+                if (!user.hasStoredPaidPlan()) throw conflict("This user has no Forma Pro to extend. Use ACTIVATE.");
                 requireExpectedExpiry(body.expectedExpiresAt(), user.getSubscriptionExpiresAt());
                 lifecycle.extend(new SubscriptionLifecycleService.ExtensionCommand(userId,
                         extendedExpiry(user, body.expiresAt(), body.durationDays(), now), adminId, Action.EXTEND, null, note));
             }
             case DEACTIVATE -> {
-                if (!user.hasStoredPro()) throw conflict("This user has no Forma Pro to deactivate.");
+                if (!user.hasStoredPaidPlan()) throw conflict("This user has no Forma Pro to deactivate.");
                 lifecycle.deactivate(userId, adminId, note);
             }
             default -> throw new IllegalStateException();
@@ -264,7 +264,7 @@ public class SubscriptionService {
         users.lockById(userId).orElseThrow(SubscriptionService::userNotFound);
         User user = users.findById(userId).orElseThrow(SubscriptionService::userNotFound);
         Instant current = user.getSubscriptionExpiresAt();
-        boolean active = user.hasStoredPro() && (current == null || current.isAfter(now));
+        boolean active = user.hasStoredPaidPlan() && (current == null || current.isAfter(now));
         if (active && current == null) {
             throw conflict("Your Forma Pro does not have an end date, so this code was not used.");
         }
@@ -308,7 +308,7 @@ public class SubscriptionService {
      */
     Instant extendedExpiry(User user, Instant explicit, Integer days, Instant now) {
         requireExactlyOne(explicit, days);
-        boolean active = user.hasStoredPro()
+        boolean active = user.hasStoredPaidPlan()
                 && (user.getSubscriptionExpiresAt() == null || user.getSubscriptionExpiresAt().isAfter(now));
         Instant current = user.getSubscriptionExpiresAt();
         if (explicit != null) {
@@ -352,23 +352,23 @@ public class SubscriptionService {
         return when;
     }
 
-    /** "ACTIVE" | "EXPIRED" | "NONE", from the stored plan/expiry (same rule as User.getEffectivePlan). */
+    /** "ACTIVE" | "EXPIRED" | "NONE", from the stored plan/expiry (same rule as User.getEffectivePlan). Any paid tier counts. */
     public static String stateOf(String storedPlan, Instant expiresAt, Instant now) {
-        if (!PlanCodes.isPro(storedPlan)) return "NONE";
+        if (!PlanCodes.isPaidTier(storedPlan)) return "NONE";
         return expiresAt == null || expiresAt.isAfter(now) ? "ACTIVE" : "EXPIRED";
     }
 
     static UserBrief brief(User u, Instant now) {
-        String state = stateOf(u.hasStoredPro() ? PlanCodes.PRO : null, u.getSubscriptionExpiresAt(), now);
+        String state = stateOf(u.getStoredPaidPlanCode(), u.getSubscriptionExpiresAt(), now);
         return new UserBrief(u.getId().toString(), u.getPublicId(), u.getName(), u.getEmail(),
-                "ACTIVE".equals(state) ? PlanCodes.PRO : "FREE", state, u.getSubscriptionExpiresAt());
+                "ACTIVE".equals(state) ? u.getStoredPaidPlanCode() : "FREE", state, u.getSubscriptionExpiresAt());
     }
 
     static UserBrief brief(UserRow u, UUID fallbackId, Instant now) {
         if (u == null) return new UserBrief(fallbackId.toString(), null, null, null, "FREE", "NONE", null);
         String state = stateOf(u.subscriptionPlan(), u.subscriptionExpiresAt(), now);
         return new UserBrief(u.id().toString(), u.publicId(), u.name(), u.email(),
-                "ACTIVE".equals(state) ? PlanCodes.PRO : "FREE", state, u.subscriptionExpiresAt());
+                "ACTIVE".equals(state) ? PlanCodes.normalize(u.subscriptionPlan()) : "FREE", state, u.subscriptionExpiresAt());
     }
 
     static PageRequest pageable(Integer page, Integer size, int max) {

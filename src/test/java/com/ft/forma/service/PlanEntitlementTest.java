@@ -100,14 +100,14 @@ class PlanEntitlementTest {
     }
 
     @Test
-    void maxRemainsInactiveWithoutEntitlements() {
+    void maxIsEntitledButStaysHiddenAndNotPurchasable() {
         PlanDefinition max = catRows.get("MAX");
-        assertFalse(max.isActive());
+        assertTrue(max.isActive());
         assertFalse(max.isPurchasable());
         assertFalse(max.isShownPublicly());
-        assertTrue(service.find("MAX").isEmpty(), "the seeder never creates a MAX row");
-        assertTrue(service.findEffective("MAX").isEmpty());
-        assertEquals(List.of("FREE", "PRO"), defaults().stream().map(PlanAiEntitlement::getPlanCode).toList());
+        assertTrue(service.findEffective("MAX").isPresent(), "the seeder creates the MAX entitlement");
+        assertEquals(List.of("FREE", "PRO"), defaults().stream().map(PlanAiEntitlement::getPlanCode).toList(),
+                "the pre-MAX defaults() overload is unchanged");
     }
 
     @Test
@@ -125,9 +125,9 @@ class PlanEntitlementTest {
         assertTrue(service.find("FREE").isPresent());
         assertTrue(service.findEffective("FREE").isEmpty(), "a disabled entitlement is not effective");
 
-        // an entitlement row on an inactive plan (e.g. someone inserts MAX by hand) still grants nothing
-        entRows.put("MAX", new PlanAiEntitlement("MAX", true, 1L, null, null, BigDecimal.ONE,
-                FeatureAccess.ENABLED, FeatureAccess.ENABLED, FeatureAccess.ENABLED, FeatureAccess.ENABLED));
+        // an entitlement row on a plan that is INACTIVE in the catalogue (e.g. MAX switched off) still grants nothing
+        catRows.put("MAX", new PlanDefinition("MAX", "Forma Max", null, false, false, false, 30, "EGP", null, null));
+        assertTrue(service.find("MAX").isPresent());
         assertTrue(service.findEffective("MAX").isEmpty());
     }
 
@@ -139,7 +139,7 @@ class PlanEntitlementTest {
         new PlanEntitlementSeeder(entRepo, catRepo, 60_000L, new BigDecimal("0.02"), 400_000L, new BigDecimal("0.35"))
                 .run(new DefaultApplicationArguments());
         assertSame(edited, entRows.get("PRO"));
-        assertEquals(2, entRows.size());
+        assertEquals(3, entRows.size());
     }
 
     @Test
@@ -148,7 +148,7 @@ class PlanEntitlementTest {
         catRows.remove("PRO");
         new PlanEntitlementSeeder(entRepo, catRepo, 60_000L, new BigDecimal("0.02"), 400_000L, new BigDecimal("0.35"))
                 .run(new DefaultApplicationArguments());
-        assertEquals(List.of("FREE"), List.copyOf(entRows.keySet()));
+        assertEquals(java.util.Set.of("FREE", "MAX"), entRows.keySet());
     }
 
     @Test
@@ -158,7 +158,7 @@ class PlanEntitlementTest {
         ReflectionTestUtils.setField(admin, "role", UserRole.ADMIN);
         assertEquals(UserRole.ADMIN, admin.getRole());
         assertEquals(UserPlan.FREE, admin.getEffectivePlan(), "no automatic paid plan for an administrator");
-        assertTrue(service.find("MAX").isEmpty(), "and certainly no MAX");
+        assertNotEquals(UserPlan.MAX, admin.getEffectivePlan(), "and certainly no MAX");
         admin.grantPro(Instant.now().plusSeconds(3600));
         assertEquals(UserRole.ADMIN, admin.getRole());
         assertEquals(UserPlan.PRO, admin.getEffectivePlan());

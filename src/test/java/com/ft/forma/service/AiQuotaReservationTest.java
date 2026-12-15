@@ -250,22 +250,22 @@ class AiQuotaReservationTest {
         order.verify(ledgerRepo).addPending(any(), anyLong(), any(), anyLong(), any());
     }
 
-    // 12
+    // 12  (MAX entitlement present = see MaxPlanTest; here the fixture gives MAX NO effective entitlement, e.g. switched off)
     @Test
-    void maxIsNeverEntitledAndAStoredMaxUserResolvesToFree() {
+    void aMaxPlanWithoutAnEffectiveEntitlementIsDeniedAndAnExpiredMaxUserFallsBackToFree() {
         assertEquals(PLAN_NOT_ENTITLED, assertThrows(AiQuotaException.class,
                 () -> service.reserveForPlan(USER, "MAX", "COACH_CHAT", 10, BigDecimal.ONE, null)).reason());
         verifyNoInteractions(repo, ledgerRepo);
 
         User u = new User("ab12cd34", "Sam", "hash", "sam@example.com");
         ReflectionTestUtils.setField(u, "subscriptionPlan", "MAX");
+        ReflectionTestUtils.setField(u, "subscriptionExpiresAt", Instant.now().minusSeconds(3600));   // expired
         when(users.findById(USER)).thenReturn(Optional.of(u));
         insertOk(null);
         when(ledgerRepo.addPending(any(), anyLong(), any(), anyLong(), any())).thenReturn(1);
         service.reserve(USER, "COACH_CHAT", 10, new BigDecimal("0.001"), null);
         verify(entitlements).findEffective("FREE");
-        // MAX is looked up exactly once: by the direct reserveForPlan("MAX") call above (that is how it is denied). The stored-MAX
-        // user resolved to FREE and added no MAX lookup.
+        // MAX is looked up exactly once: by the direct reserveForPlan("MAX") call above. The expired MAX user resolved to FREE.
         verify(entitlements, times(1)).findEffective("MAX");
     }
 

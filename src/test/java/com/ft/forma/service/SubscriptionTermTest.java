@@ -148,7 +148,7 @@ class SubscriptionTermTest {
         f.set(admin, UserRole.ADMIN);
         assertEquals(UserRole.ADMIN, admin.getRole());
         assertEquals(UserPlan.FREE, admin.getEffectivePlan());
-        assertEquals(UserPlan.FREE, PlanCodes.toUserPlan("MAX"));
+        assertEquals(UserPlan.MAX, PlanCodes.toUserPlan("MAX"));
         // a term is created for a plan code, never derived from a role
         assertFalse(Arrays.stream(SubscriptionTermService.class.getDeclaredMethods()).anyMatch(m -> m.toString().contains("UserRole")));
     }
