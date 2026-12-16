@@ -24,6 +24,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query(value = "SELECT COALESCE(role, 'USER') FROM users WHERE id = :id", nativeQuery = true)
     Optional<String> findRoleNameById(@Param("id") UUID id);
 
+    /** Email verification flag of one user without loading the entity (empty = no such user). */
+    @Query(value = "SELECT COALESCE(email_verified, TRUE) FROM users WHERE id = :id", nativeQuery = true)
+    Optional<Boolean> findEmailVerifiedById(@Param("id") UUID id);
+
     @Query(value = "SELECT EXISTS (SELECT 1 FROM users WHERE role = :role)", nativeQuery = true)
     boolean existsByRole(@Param("role") String role);
 

@@ -3,6 +3,7 @@ package com.ft.forma.config;
 import com.ft.forma.security.JwtAuthenticationFilter;
 import com.ft.forma.security.RateLimitFilter;
 import com.ft.forma.security.UserRoleResolver;
+import com.ft.forma.security.UserVerificationResolver;
 import com.ft.forma.service.JwtService;
 
 import org.springframework.context.annotation.Bean;
@@ -32,11 +33,12 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JwtService jwtService,
-            UserRoleResolver roleResolver
+            UserRoleResolver roleResolver,
+            UserVerificationResolver verificationResolver
     ) throws Exception {
 
         JwtAuthenticationFilter jwtFilter =
-                new JwtAuthenticationFilter(jwtService, roleResolver);
+                new JwtAuthenticationFilter(jwtService, roleResolver, verificationResolver);
 
         // Not a @Bean on purpose: a Filter bean would also be registered a second time
         // as a plain servlet filter, outside the security chain.
@@ -73,7 +75,10 @@ public class SecurityConfig {
                                 "/api/auth/signup",
                                 "/api/auth/login",
                                 "/api/auth/logout",
-                                "/api/auth/refresh"
+                                "/api/auth/refresh",
+                                // Email verification (Session 1): public, the caller may not be able to sign in yet.
+                                "/api/auth/verify-email",
+                                "/api/auth/resend-verification"
                         ).permitAll()
                         .requestMatchers(
                                 HttpMethod.GET,

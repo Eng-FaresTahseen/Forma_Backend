@@ -30,6 +30,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
             Map.entry("/api/auth/login", new Rule("/api/auth/login", 10, 60_000, false)),
             Map.entry("/api/auth/signup", new Rule("/api/auth/signup", 10, 60_000, false)),
             Map.entry("/api/auth/refresh", new Rule("/api/auth/refresh", 30, 60_000, false)),
+            // Email verification: public, so per client address. The service adds per-account limits on top
+            // (failed attempts per code, resend cooldown, hourly send cap).
+            Map.entry("/api/auth/verify-email", new Rule("/api/auth/verify-email", 10, 60_000, false)),
+            Map.entry("/api/auth/resend-verification", new Rule("/api/auth/resend-verification", 5, 60_000, false)),
             Map.entry("/api/groups/join", new Rule("/api/groups/join", 10, 60_000, true)),
             Map.entry("/api/coach/chat", new Rule("/api/coach/chat", 20, 60_000, true)),
             Map.entry("/api/coach/food-analysis", new Rule("/api/coach/food-analysis", 5, 60_000, true)),

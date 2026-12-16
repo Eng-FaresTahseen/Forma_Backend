@@ -30,7 +30,8 @@ class AuthServiceRoleTest {
     private final UserRepository users = mock(UserRepository.class);
     private final RefreshTokenRepository tokens = mock(RefreshTokenRepository.class);
     private final PasswordEncoder encoder = mock(PasswordEncoder.class);
-    private final AuthService auth = new AuthService(users, tokens, encoder, new JwtService(SECRET, 3_600_000));
+    private final AuthService auth = new AuthService(users, tokens, encoder, new JwtService(SECRET, 3_600_000),
+            mock(EmailVerificationService.class));
 
     @Test
     void signupCreatesAUserOnTheFreePlan_evenIfTheBodyAskedForAdmin() throws Exception {

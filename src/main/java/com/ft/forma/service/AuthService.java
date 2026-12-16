@@ -29,6 +29,7 @@ public class AuthService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final EmailVerificationService emailVerificationService;
 
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -42,12 +43,14 @@ public class AuthService {
             UserRepository userRepository,
             RefreshTokenRepository refreshTokenRepository,
             PasswordEncoder passwordEncoder,
-            JwtService jwtService
+            JwtService jwtService,
+            EmailVerificationService emailVerificationService
     ) {
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.emailVerificationService = emailVerificationService;
     }
 
     // SIGN UP
@@ -74,7 +77,13 @@ public class AuthService {
                 email
         );
 
+        // New accounts start unverified, explicitly. Nothing in the request can change this.
+        user.requireEmailVerification();
+
         User savedUser = userRepository.save(user);
+
+        // Mails the first code. A delivery problem does not fail the signup: the user can use "resend".
+        emailVerificationService.issueForNewUser(savedUser);
 
         return issueTokens(savedUser, true);
     }
@@ -249,10 +258,10 @@ public class AuthService {
         String id;
 
         do {
-            id = String.format(
-                    "%08d",
-                    secureRandom.nextInt(100_000_000)
-            );
+            // Same format as before (8 digits, leading zeros kept) but locale-independent: String.format("%08d") uses
+            // the JVM default Locale and prints Arabic-Indic digits on an ar-EG machine.
+            String digits = Integer.toString(secureRandom.nextInt(100_000_000));
+            id = "0".repeat(8 - digits.length()) + digits;
 
         } while (userRepository.existsByPublicId(id));
 

@@ -57,6 +57,18 @@ public class User {
             columnDefinition = "varchar(16) not null default 'USER'")
     private UserRole role = UserRole.USER;
 
+    /**
+     * Email verification. Never bound from a request body: there is deliberately NO setter. The Java and database defaults
+     * are TRUE so that every account that exists before the feature (and any row written by an older instance during a
+     * rolling deploy) stays verified; signup explicitly starts a new account unverified (requireEmailVerification()).
+     * db/migrations/022_email_verification.sql adds the column and backfills existing users as verified.
+     */
+    @Column(name = "email_verified", nullable = false, columnDefinition = "boolean not null default true")
+    private boolean emailVerified = true;
+
+    @Column(name = "email_verified_at")
+    private Instant emailVerifiedAt;
+
     @OneToMany(mappedBy = "user")
     private List<NutritionLog> nutritionLogs = new ArrayList<>();
 
@@ -100,6 +112,26 @@ public class User {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerified;
+    }
+
+    public Instant getEmailVerifiedAt() {
+        return emailVerifiedAt;
+    }
+
+    /** Signup: the account starts unverified and stays so until a valid code is consumed. */
+    public void requireEmailVerification() {
+        this.emailVerified = false;
+        this.emailVerifiedAt = null;
+    }
+
+    /** Called only by EmailVerificationService after a valid, unexpired, unused code. */
+    public void markEmailVerified(Instant at) {
+        this.emailVerified = true;
+        this.emailVerifiedAt = at;
     }
 
     /** The role (never null: a missing value counts as USER). Independent of the plan. */

@@ -4,6 +4,7 @@ import com.ft.forma.dto.ErrorResponse;
 import com.ft.forma.security.CurrentUser;
 import com.ft.forma.service.AiQuotaException;
 import com.ft.forma.service.AiQuotaUsageService;
+import com.ft.forma.service.EmailVerificationException;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -104,6 +105,17 @@ public class GlobalExceptionHandler {
         }
         return ResponseEntity.status(status)
                 .body(new ErrorResponse(status.value(), status.name(), message, null, code, usage));
+    }
+
+    /** Email verification refusals: stable {@code code} (EMAIL_CODE_INVALID, EMAIL_CODE_EXPIRED, ...) and Retry-After on 429. */
+    @ExceptionHandler(EmailVerificationException.class)
+    public ResponseEntity<ErrorResponse> handleEmailVerification(EmailVerificationException ex) {
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(ex.status());
+        if (ex.retryAfterSeconds() != null) {
+            builder.header("Retry-After", String.valueOf(ex.retryAfterSeconds()));
+        }
+        return builder.body(new ErrorResponse(
+                ex.status().value(), ex.status().name(), ex.getMessage(), null, ex.code(), null));
     }
 
     @ExceptionHandler(AccessDeniedException.class)

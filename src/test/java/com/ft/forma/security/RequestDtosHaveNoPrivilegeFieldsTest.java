@@ -23,6 +23,7 @@ class RequestDtosHaveNoPrivilegeFieldsTest {
 
     private static final List<Class<?>> REQUEST_BODIES = List.of(
             SignupRequest.class, LoginRequest.class, RefreshTokenRequest.class, LogoutRequest.class,
+            EmailVerificationDtos.VerifyEmailRequest.class, EmailVerificationDtos.ResendVerificationRequest.class,
             ProfileDtos.OnboardingRequest.class,
             CoachDtos.ChatRequest.class,
             CoachConversationDtos.CreateConversationRequest.class, CoachConversationDtos.SendMessageRequest.class,

@@ -3,6 +3,7 @@ package com.ft.forma.controller;
 import com.ft.forma.dto.*;
 import com.ft.forma.security.CurrentUser;
 import com.ft.forma.service.AuthService;
+import com.ft.forma.service.EmailVerificationService;
 
 import jakarta.validation.Valid;
 
@@ -15,9 +16,11 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthService authService;
+    private final EmailVerificationService emailVerificationService;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, EmailVerificationService emailVerificationService) {
         this.authService = authService;
+        this.emailVerificationService = emailVerificationService;
     }
 
     @PostMapping("/signup")
@@ -50,6 +53,27 @@ public class AuthController {
     ) {
         authService.logout(request.getRefreshToken());
         return ResponseEntity.noContent().build();
+    }
+
+    /** Public. Consumes the six-digit code mailed at signup / resend. */
+    @PostMapping("/verify-email")
+    public ResponseEntity<EmailVerificationDtos.VerifyEmailResponse> verifyEmail(
+            @Valid @RequestBody EmailVerificationDtos.VerifyEmailRequest request
+    ) {
+        emailVerificationService.verify(request.getEmail(), request.getCode());
+        return ResponseEntity.ok(new EmailVerificationDtos.VerifyEmailResponse(
+                true, "Your email has been verified."));
+    }
+
+    /** Public. Same answer for any email; a code is only sent to an existing, unverified account. */
+    @PostMapping("/resend-verification")
+    public ResponseEntity<EmailVerificationDtos.ResendVerificationResponse> resendVerification(
+            @Valid @RequestBody EmailVerificationDtos.ResendVerificationRequest request
+    ) {
+        emailVerificationService.resend(request.getEmail());
+        return ResponseEntity.ok(new EmailVerificationDtos.ResendVerificationResponse(
+                "If this account is waiting for verification, a new code has been sent.",
+                emailVerificationService.resendCooldownSeconds()));
     }
 
     @GetMapping("/me")

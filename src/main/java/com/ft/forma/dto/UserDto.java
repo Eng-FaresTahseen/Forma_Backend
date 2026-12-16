@@ -10,7 +10,8 @@ public record UserDto(
         String publicId,
         String name,
         String email,
-        Instant createdAt
+        Instant createdAt,
+        boolean emailVerified
 ) {
     public static UserDto from(User u) {
         return new UserDto(
@@ -18,7 +19,8 @@ public record UserDto(
                 u.getPublicId(),
                 u.getName(),
                 u.getEmail(),
-                u.getCreatedAt()
+                u.getCreatedAt(),
+                u.isEmailVerified()
         );
     }
 }
