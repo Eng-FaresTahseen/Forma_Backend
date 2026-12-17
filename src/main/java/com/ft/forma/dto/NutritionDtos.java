@@ -55,4 +55,16 @@ public final class NutritionDtos {
             @NotNull LocalDate date,
             @NotNull @Min(1) @Max(10000) Integer amountMl
     ) {}
+
+    /** POST /api/nutrition/estimate. */
+    public record MealEstimateRequest(
+            @jakarta.validation.constraints.NotBlank(message = "Describe the meal first.")
+            @jakarta.validation.constraints.Size(max = 300, message = "Keep the description under 300 characters.")
+            String description
+    ) {}
+
+    /** An estimate only: nothing is saved. confidence is LOW, MEDIUM or HIGH. */
+    public record MealEstimateResponse(
+            String name, double proteinG, double carbsG, double fatG, int kcal, String confidence, String note
+    ) {}
 }

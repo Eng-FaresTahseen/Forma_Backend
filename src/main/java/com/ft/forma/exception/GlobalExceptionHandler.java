@@ -127,6 +127,13 @@ public class GlobalExceptionHandler {
                 ex.status().value(), ex.status().name(), ex.getMessage(), null, ex.code(), null));
     }
 
+    /** Change-password refusals, each with a stable {@code code}. */
+    @ExceptionHandler(com.ft.forma.service.PasswordChangeException.class)
+    public ResponseEntity<ErrorResponse> handlePasswordChange(com.ft.forma.service.PasswordChangeException ex) {
+        return ResponseEntity.status(ex.status()).body(new ErrorResponse(
+                ex.status().value(), ex.status().name(), ex.getMessage(), null, ex.code(), null));
+    }
+
     /** Google Sign-In refusals, each with a stable {@code code}. */
     @ExceptionHandler(GoogleSignInException.class)
     public ResponseEntity<ErrorResponse> handleGoogleSignIn(GoogleSignInException ex) {

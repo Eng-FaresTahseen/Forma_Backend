@@ -18,9 +18,18 @@ public class NutritionController {
     private static final String KEY = "Idempotency-Key";
 
     private final NutritionService nutritionService;
+    private final com.ft.forma.service.MealEstimateService mealEstimates;
 
-    public NutritionController(NutritionService nutritionService) {
+    public NutritionController(NutritionService nutritionService,
+                               com.ft.forma.service.MealEstimateService mealEstimates) {
         this.nutritionService = nutritionService;
+        this.mealEstimates = mealEstimates;
+    }
+
+    /** AI estimate of one meal described in words. Saves nothing. */
+    @PostMapping("/estimate")
+    public MealEstimateResponse estimate(@Valid @RequestBody MealEstimateRequest request) {
+        return mealEstimates.estimate(CurrentUser.id(), request.description());
     }
 
     @GetMapping("/summary")

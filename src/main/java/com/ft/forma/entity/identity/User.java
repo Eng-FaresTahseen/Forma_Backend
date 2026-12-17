@@ -138,7 +138,7 @@ public class User {
         return emailVerifiedAt;
     }
 
-    /** Called only by PasswordResetService after a valid, unexpired, unused reset code. Takes an already encoded hash. */
+    /** Called by password reset and change password, after each has checked the caller. Takes an already encoded hash. */
     public void changePasswordHash(String newPasswordHash) {
         this.passwordHash = newPasswordHash;
     }

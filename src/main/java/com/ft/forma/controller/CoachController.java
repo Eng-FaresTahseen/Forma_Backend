@@ -10,6 +10,7 @@ import com.ft.forma.service.AiQuotaUsageService;
 import com.ft.forma.service.AiTokenUsageService;
 import com.ft.forma.service.CoachQuotaService;
 import com.ft.forma.service.CoachService;
+import com.ft.forma.service.CoachStatusService;
 import com.ft.forma.service.FoodAnalysisService;
 
 import jakarta.validation.Valid;
@@ -39,10 +40,13 @@ public class CoachController {
     private final AiTokenUsageService tokenUsage;
     private final CoachQuotaService quota;
     private final AiQuotaUsageService quotaUsage;
+    private final CoachStatusService statusService;
 
     public CoachController(CoachService coachService, CoachConversationService conversations,
                            FoodAnalysisService foodAnalysis, AiTokenUsageService tokenUsage,
-                           CoachQuotaService quota, AiQuotaUsageService quotaUsage) {
+                           CoachQuotaService quota, AiQuotaUsageService quotaUsage,
+                           CoachStatusService statusService) {
+        this.statusService = statusService;
         this.quotaUsage = quotaUsage;
         this.tokenUsage = tokenUsage;
         this.quota = quota;
@@ -65,6 +69,11 @@ public class CoachController {
         }
         return conversations.chat(userId, request.conversationId(), request.message(), request.history(),
                 request.responseType(), request.clientMessageId());
+    }
+
+    @GetMapping("/status")
+    public CoachStatusResponse status() {
+        return statusService.status(CurrentUser.id());
     }
 
     @GetMapping("/usage")

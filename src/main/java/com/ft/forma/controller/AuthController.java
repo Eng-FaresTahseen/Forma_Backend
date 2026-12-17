@@ -103,6 +103,15 @@ public class AuthController {
                 true, "Your password has been reset. Please log in with your new password."));
     }
 
+    /** Signed in only. Returns a new token pair; every earlier refresh token is revoked. */
+    @PostMapping("/change-password")
+    public ResponseEntity<AuthResponse> changePassword(
+            @Valid @RequestBody ChangePasswordRequest request
+    ) {
+        return ResponseEntity.ok(authService.changePassword(
+                CurrentUser.id(), request.getCurrentPassword(), request.getNewPassword()));
+    }
+
     @GetMapping("/me")
     public ResponseEntity<UserDto> me() {
         return ResponseEntity.ok(authService.me(CurrentUser.id()));

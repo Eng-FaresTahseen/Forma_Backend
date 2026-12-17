@@ -124,4 +124,7 @@ public final class CoachDtos {
             long attemptsWithActualUsage,
             long attemptsWithoutActualUsage
     ) {}
+
+    /** GET /api/coach/status. false = this plan has no coach, or no provider is configured for it. */
+    public record CoachStatusResponse(boolean available, String plan) {}
 }

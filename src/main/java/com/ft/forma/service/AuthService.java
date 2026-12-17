@@ -215,6 +215,43 @@ public class AuthService {
                 ));
     }
 
+    // CHANGE PASSWORD
+
+    /**
+     * Replaces the password, revokes every refresh token of the account and issues one new pair for the calling
+     * device. Access tokens are stateless: ones already issued stay valid until they expire.
+     */
+    @Transactional
+    public AuthResponse changePassword(UUID userId, String currentPassword, String newPassword) {
+
+        // Serialise per user, then read what a competing request committed.
+        userRepository.lockById(userId);
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED,
+                        "Please log in again."
+                ));
+
+        if (user.getPasswordHash() == null) {
+            throw PasswordChangeException.notSet();
+        }
+        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw PasswordChangeException.incorrect();
+        }
+        if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
+            throw PasswordChangeException.unchanged();
+        }
+
+        user.changePasswordHash(passwordEncoder.encode(newPassword));
+
+        refreshTokenRepository
+                .findAllByUser_IdAndRevokedAtIsNull(userId)
+                .forEach(RefreshToken::revoke);
+
+        return issueTokens(user, true);
+    }
+
     // ISSUE BOTH TOKENS
 
     private AuthResponse issueTokens(User user, boolean includeUser) {
