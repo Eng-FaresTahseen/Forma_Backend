@@ -52,7 +52,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             "/api/auth/refresh",
             "/api/auth/me",
             "/api/auth/verify-email",
-            "/api/auth/resend-verification"
+            "/api/auth/resend-verification",
+            // Public routes: a stale token of an unverified account must not turn them into a 403.
+            "/api/auth/forgot-password",
+            "/api/auth/reset-password"
     );
 
     private final JwtService jwtService;

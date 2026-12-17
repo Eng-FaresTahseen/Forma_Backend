@@ -4,6 +4,7 @@ import com.ft.forma.dto.*;
 import com.ft.forma.security.CurrentUser;
 import com.ft.forma.service.AuthService;
 import com.ft.forma.service.EmailVerificationService;
+import com.ft.forma.service.PasswordResetService;
 
 import jakarta.validation.Valid;
 
@@ -17,10 +18,13 @@ public class AuthController {
 
     private final AuthService authService;
     private final EmailVerificationService emailVerificationService;
+    private final PasswordResetService passwordResetService;
 
-    public AuthController(AuthService authService, EmailVerificationService emailVerificationService) {
+    public AuthController(AuthService authService, EmailVerificationService emailVerificationService,
+                          PasswordResetService passwordResetService) {
         this.authService = authService;
         this.emailVerificationService = emailVerificationService;
+        this.passwordResetService = passwordResetService;
     }
 
     @PostMapping("/signup")
@@ -74,6 +78,27 @@ public class AuthController {
         return ResponseEntity.ok(new EmailVerificationDtos.ResendVerificationResponse(
                 "If this account is waiting for verification, a new code has been sent.",
                 emailVerificationService.resendCooldownSeconds()));
+    }
+
+    /** Public. Same answer for any email; a code is only sent to an existing, email-verified account. */
+    @PostMapping("/forgot-password")
+    public ResponseEntity<PasswordResetDtos.ForgotPasswordResponse> forgotPassword(
+            @Valid @RequestBody PasswordResetDtos.ForgotPasswordRequest request
+    ) {
+        passwordResetService.requestReset(request.getEmail());
+        return ResponseEntity.ok(new PasswordResetDtos.ForgotPasswordResponse(
+                "If an account exists for this email, a password reset code has been sent.",
+                passwordResetService.resendCooldownSeconds()));
+    }
+
+    /** Public. Consumes the six-digit reset code and sets the new password; the account's sessions are signed out. */
+    @PostMapping("/reset-password")
+    public ResponseEntity<PasswordResetDtos.ResetPasswordResponse> resetPassword(
+            @Valid @RequestBody PasswordResetDtos.ResetPasswordRequest request
+    ) {
+        passwordResetService.resetPassword(request.getEmail(), request.getCode(), request.getNewPassword());
+        return ResponseEntity.ok(new PasswordResetDtos.ResetPasswordResponse(
+                true, "Your password has been reset. Please log in with your new password."));
     }
 
     @GetMapping("/me")

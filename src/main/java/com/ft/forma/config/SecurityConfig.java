@@ -78,7 +78,10 @@ public class SecurityConfig {
                                 "/api/auth/refresh",
                                 // Email verification (Session 1): public, the caller may not be able to sign in yet.
                                 "/api/auth/verify-email",
-                                "/api/auth/resend-verification"
+                                "/api/auth/resend-verification",
+                                // Forgot password: public, the caller cannot sign in (that is the point).
+                                "/api/auth/forgot-password",
+                                "/api/auth/reset-password"
                         ).permitAll()
                         .requestMatchers(
                                 HttpMethod.GET,

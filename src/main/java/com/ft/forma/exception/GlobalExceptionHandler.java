@@ -5,6 +5,7 @@ import com.ft.forma.security.CurrentUser;
 import com.ft.forma.service.AiQuotaException;
 import com.ft.forma.service.AiQuotaUsageService;
 import com.ft.forma.service.EmailVerificationException;
+import com.ft.forma.service.PasswordResetException;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -115,6 +116,13 @@ public class GlobalExceptionHandler {
             builder.header("Retry-After", String.valueOf(ex.retryAfterSeconds()));
         }
         return builder.body(new ErrorResponse(
+                ex.status().value(), ex.status().name(), ex.getMessage(), null, ex.code(), null));
+    }
+
+    /** Password reset refusals: one stable {@code code} (PASSWORD_RESET_CODE_INVALID) for every bad-code case. */
+    @ExceptionHandler(PasswordResetException.class)
+    public ResponseEntity<ErrorResponse> handlePasswordReset(PasswordResetException ex) {
+        return ResponseEntity.status(ex.status()).body(new ErrorResponse(
                 ex.status().value(), ex.status().name(), ex.getMessage(), null, ex.code(), null));
     }
 

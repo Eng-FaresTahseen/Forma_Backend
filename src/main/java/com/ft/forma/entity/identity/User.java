@@ -122,6 +122,11 @@ public class User {
         return emailVerifiedAt;
     }
 
+    /** Called only by PasswordResetService after a valid, unexpired, unused reset code. Takes an already encoded hash. */
+    public void changePasswordHash(String newPasswordHash) {
+        this.passwordHash = newPasswordHash;
+    }
+
     /** Signup: the account starts unverified and stays so until a valid code is consumed. */
     public void requireEmailVerification() {
         this.emailVerified = false;
