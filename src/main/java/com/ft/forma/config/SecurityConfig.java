@@ -74,6 +74,8 @@ public class SecurityConfig {
                                 HttpMethod.POST,
                                 "/api/auth/signup",
                                 "/api/auth/login",
+                                // Google Sign-In: public, the Google ID token is the credential.
+                                "/api/auth/google",
                                 "/api/auth/logout",
                                 "/api/auth/refresh",
                                 // Email verification (Session 1): public, the caller may not be able to sign in yet.

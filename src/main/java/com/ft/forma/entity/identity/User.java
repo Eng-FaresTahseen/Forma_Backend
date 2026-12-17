@@ -29,6 +29,13 @@ public class User {
     @Column(nullable = false , unique = true)
     private String email;
 
+    /**
+     * Google's immutable account id ("sub") for accounts created through Google Sign-In; null otherwise. Unique, so one
+     * Google account can never belong to two users. No setter for request binding (db/migrations/024_google_sign_in.sql).
+     */
+    @Column(name = "google_sub", unique = true, length = 255)
+    private String googleSubject;
+
     @OneToOne(mappedBy = "user")
     private Profile profile;
 
@@ -88,6 +95,15 @@ public class User {
         this.name = name;
         this.passwordHash = passwordHash;
         this.email = email;
+    }
+
+    public String getGoogleSubject() {
+        return googleSubject;
+    }
+
+    /** Called only when AuthService creates an account from a verified Google token. */
+    public void linkGoogleSubject(String subject) {
+        this.googleSubject = subject;
     }
 
     public UUID getId() {

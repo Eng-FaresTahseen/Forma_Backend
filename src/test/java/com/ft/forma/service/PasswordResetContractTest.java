@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
@@ -97,16 +98,34 @@ class PasswordResetContractTest {
     @Test
     void migrationIsForwardOnlyIdempotentAndOnlyAddsTheChallengeTable() throws IOException {
         String sql = Files.readString(Path.of("db/migrations/023_password_reset_challenge.sql"));
-        String code = sql.lines().filter(l -> !l.trim().startsWith("--")).reduce("", (a, b) -> a + "\n" + b)
-                .toLowerCase(Locale.ROOT);
+        // Comments removed and whitespace collapsed, so that layout does not matter but every statement does.
+        String code = sql.replaceAll("--[^\\n]*", "").replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
 
-        assertTrue(code.contains("create table if not exists password_reset_challenge"));
-        assertTrue(code.contains("create index if not exists"));
-        assertTrue(code.contains("user_id           uuid        not null unique references users (id) on delete cascade"));
-        for (String forbiddenStatement : new String[]{"drop ", "delete from", "truncate", "update ", "alter table", "insert "}) {
-            assertFalse(code.contains(forbiddenStatement), "migration must not contain: " + forbiddenStatement);
-        }
+        assertTrue(code.contains("create table if not exists password_reset_challenge ("));
+        assertTrue(code.contains("user_id uuid not null unique,"), "one pending code per user");
+        assertTrue(code.contains("create index if not exists idx_password_reset_challenge_expires_at "
+                + "on password_reset_challenge (expires_at);"));
+
+        // The foreign key is added separately because Hibernate may have created the table without it. The only delete
+        // (orphaned challenge rows) and the only alter must both sit inside the "no foreign key yet" guard.
+        assertTrue(code.contains("if not exists ( select 1 from pg_constraint "
+                + "where conrelid = 'password_reset_challenge'::regclass and contype = 'f' "
+                + "and (conname = 'fk_password_reset_challenge_user' or confrelid = 'users'::regclass) ) then "
+                + "delete from password_reset_challenge c "
+                + "where not exists (select 1 from users u where u.id = c.user_id); "
+                + "alter table password_reset_challenge add constraint fk_password_reset_challenge_user "
+                + "foreign key (user_id) references users (id) on delete cascade; "
+                + "end if;"), "guarded orphan cleanup and foreign key");
+
+        assertEquals(1, occurrences(code, "\\bdelete from\\b"), "no other delete");
+        assertEquals(1, occurrences(code, "\\balter\\b"), "no other schema change");
+        assertEquals(2, occurrences(code, "\\bcreate\\b"), "only the table and its index");
+        assertEquals(0, occurrences(code, "\\b(drop|truncate|update|insert|merge|grant|revoke)\\b"));
         assertFalse(code.contains("email_verification"), "must not touch the email verification table");
+    }
+
+    private static long occurrences(String text, String regex) {
+        return Pattern.compile(regex).matcher(text).results().count();
     }
 
     @Test

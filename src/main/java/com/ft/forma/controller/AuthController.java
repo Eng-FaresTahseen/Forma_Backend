@@ -88,6 +88,8 @@ public class AuthController {
         passwordResetService.requestReset(request.getEmail());
         return ResponseEntity.ok(new PasswordResetDtos.ForgotPasswordResponse(
                 "If an account exists for this email, a password reset code has been sent.",
+                passwordResetService.resendCooldownSeconds(),
+                passwordResetService.codeTtlSeconds(),
                 passwordResetService.resendCooldownSeconds()));
     }
 

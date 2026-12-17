@@ -46,7 +46,15 @@ public final class PasswordResetDtos {
     }
 
     /** Same answer whether or not the email belongs to a verified account. */
-    public record ForgotPasswordResponse(String message, long resendCooldownSeconds) {}
+    public record ForgotPasswordResponse(
+            String message,
+            /** Seconds to wait before asking for another code (the resend cooldown). Not an expiry. */
+            long resendAfterSeconds,
+            /** Lifetime in seconds of a newly issued code. The same for every email, so it reveals nothing. */
+            long expiresInSeconds,
+            /** Deprecated alias of resendAfterSeconds, kept for app versions that already read it. */
+            long resendCooldownSeconds
+    ) {}
 
     public record ResetPasswordResponse(boolean passwordReset, String message) {}
 }

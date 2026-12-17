@@ -116,6 +116,36 @@ public class AuthService {
         return issueTokens(user, true);
     }
 
+    // GOOGLE SIGN IN
+
+    /**
+     * Takes an identity that GoogleTokenVerifier has already verified, never request data. Found by "sub" only; an
+     * email match never links accounts. New accounts get the entity defaults: role USER, plan FREE, no password.
+     */
+    @Transactional
+    public AuthResponse signInWithGoogle(GoogleIdentity identity) {
+
+        User user = userRepository.findByGoogleSubject(identity.subject()).orElse(null);
+
+        if (user == null) {
+            String email = normalizeEmail(identity.email());
+
+            if (userRepository.existsByEmailIgnoreCase(email)) {
+                // Look again: a concurrent first sign-in of this same Google account may have just committed.
+                user = userRepository.findByGoogleSubject(identity.subject())
+                        .orElseThrow(GoogleSignInException::accountExists);
+            } else {
+                User created = new User(generatePublicId(), identity.name(), null, email);
+                created.linkGoogleSubject(identity.subject());
+                created.markEmailVerified(Instant.now());
+                // Flush now so a unique-constraint race fails here (GoogleSignInService retries).
+                user = userRepository.saveAndFlush(created);
+            }
+        }
+
+        return issueTokens(user, true);
+    }
+
     // REFRESH
 
     /**

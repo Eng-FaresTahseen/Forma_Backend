@@ -28,6 +28,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     private static final Map<String, Rule> RULES = Map.ofEntries(
             Map.entry("/api/auth/login", new Rule("/api/auth/login", 10, 60_000, false)),
+            Map.entry("/api/auth/google", new Rule("/api/auth/google", 10, 60_000, false)),
             Map.entry("/api/auth/signup", new Rule("/api/auth/signup", 10, 60_000, false)),
             Map.entry("/api/auth/refresh", new Rule("/api/auth/refresh", 30, 60_000, false)),
             // Email verification: public, so per client address. The service adds per-account limits on top

@@ -115,6 +115,11 @@ public class PasswordResetService {
         return cooldown.toSeconds();
     }
 
+    /** Lifetime of a newly issued code. Not the resend cooldown, and not the time left on an earlier code. */
+    public long codeTtlSeconds() {
+        return ttl.toSeconds();
+    }
+
     // ------------------------------------------------------------------ forgot password
 
     /**
@@ -220,7 +225,8 @@ public class PasswordResetService {
 
     private String body(String code) {
         return "Your Forma password reset code is " + code + ".\n\n"
-                + "It expires in " + ttl.toMinutes() + " minutes and can be used once.\n"
+                + "It expires in " + ttl.toMinutes() + (ttl.toMinutes() == 1 ? " minute" : " minutes")
+                + " and can be used once.\n"
                 + "If you did not ask to reset your password, you can ignore this email: your password has not changed.\n";
     }
 
