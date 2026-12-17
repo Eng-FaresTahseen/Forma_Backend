@@ -13,6 +13,8 @@ class CoachContextTopicsTest {
         assertTrue(CoachContextBuilder.detectTopics("Is my bench press routine ok?").contains(Topic.WORKOUT));
         assertTrue(CoachContextBuilder.detectTopics("I want to lose weight").contains(Topic.PROGRESS));
         assertTrue(CoachContextBuilder.detectTopics("كام سعرات احتاج").contains(Topic.NUTRITION));
+        assertTrue(CoachContextBuilder.detectTopics("اعمل لي خطة تمارين مناسبة").contains(Topic.WORKOUT));
+        assertTrue(CoachContextBuilder.detectTopics("محتاج برنامج تغذية وأكل صحي").contains(Topic.NUTRITION));
     }
 
     @Test

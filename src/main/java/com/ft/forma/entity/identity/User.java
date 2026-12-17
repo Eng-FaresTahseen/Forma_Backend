@@ -43,13 +43,13 @@ public class User {
     private Instant createdAt;
 
     /**
-     * "PRO" (legacy "PREMIUM" until migration 013) or empty. Deliberately nullable with no default: the column is added to a
-     * table that already has users, and an empty value simply means FREE.
+     * "PRO" or administrator-assigned "MAX" (legacy "PREMIUM" until migration 013), or empty. Deliberately nullable
+     * with no default: the column is added to a table that already has users, and an empty value simply means FREE.
      */
     @Column(name = "subscription_plan", length = 16)
     private String subscriptionPlan;
 
-    /** Empty = no expiry. After this moment a PRO user is treated as FREE again. */
+    /** Empty = no expiry. After this moment a PRO or MAX user is treated as FREE again. */
     @Column(name = "subscription_expires_at")
     private Instant subscriptionExpiresAt;
 

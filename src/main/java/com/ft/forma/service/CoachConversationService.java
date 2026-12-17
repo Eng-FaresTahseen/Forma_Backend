@@ -13,6 +13,8 @@ import com.ft.forma.dto.CoachConversationDtos.ConversationDto;
 import com.ft.forma.dto.CoachConversationDtos.MessageDto;
 import com.ft.forma.dto.CoachConversationDtos.MessagePageDto;
 import com.ft.forma.dto.CoachData;
+import com.ft.forma.dto.StructuredDtos.AutoChatData;
+import com.ft.forma.dto.StructuredDtos.ChatContentBlock;
 import com.ft.forma.dto.CoachDtos.ChatResponse;
 import com.ft.forma.dto.CoachDtos.ChatTurn;
 import com.ft.forma.dto.CoachDtos.ResponseType;
@@ -74,17 +76,30 @@ public class CoachConversationService {
     private static final int RAW_ECHO_CHARS = 4000;
 
     /** What was produced for one request. */
-    private record Reply(ResponseType type, String text, CoachData data, boolean flagged) {}
+    private record Reply(ResponseType type, String text, CoachData data, boolean flagged,
+                         List<ChatContentBlock> blocks) {
+        Reply(ResponseType type, String text, CoachData data, boolean flagged) {
+            this(type, text, data, flagged,
+                    data instanceof AutoChatData auto ? auto.blocks() : List.of());
+        }
+    }
 
     /** What was delivered: duplicate = an earlier identical request had already been answered. */
     private record Delivered(UUID messageId, ResponseType type, String text, CoachData data,
-                             boolean duplicate, boolean flagged) {}
+                             boolean duplicate, boolean flagged, List<ChatContentBlock> blocks) {
+        Delivered(UUID messageId, ResponseType type, String text, CoachData data,
+                  boolean duplicate, boolean flagged) {
+            this(messageId, type, text, data, duplicate, flagged,
+                    data instanceof AutoChatData auto ? auto.blocks() : List.of());
+        }
+    }
 
     private final CoachConversationStore store;
     private final CoachContextBuilder contextBuilder;
     private final UserRepository userRepository;
     private final CoachQuotaService quota;
     private final CoachPlans plans;
+    private final PlanEntitlementService planEntitlements;
     private final AiGateway ai; // the scheduled gateway (2C-1): every AI call waits for its turn here
     private final int summaryTriggerChars;
     private final int summaryMaxOutputTokens;
@@ -97,6 +112,7 @@ public class CoachConversationService {
             UserRepository userRepository,
             CoachQuotaService quota,
             CoachPlans plans,
+            PlanEntitlementService planEntitlements,
             AiGateway ai,
             @Value("${coach.context.summary-trigger-chars:4000}") int summaryTriggerChars,
             @Value("${coach.context.summary-max-output-tokens:400}") int summaryMaxOutputTokens,
@@ -108,6 +124,7 @@ public class CoachConversationService {
         this.userRepository = userRepository;
         this.quota = quota;
         this.plans = plans;
+        this.planEntitlements = planEntitlements;
         this.ai = ai;
         this.summaryTriggerChars = Math.max(500, summaryTriggerChars);
         this.summaryMaxOutputTokens = Math.max(100, summaryMaxOutputTokens);
@@ -151,7 +168,7 @@ public class CoachConversationService {
 
     /**
      * @param conversationId null = not saved (stateless; history comes from the request)
-     * @param requested      null = TEXT
+     * @param requested      null = TEXT (the current Flutter client explicitly requests AUTO)
      */
     public ChatResponse chat(UUID userId, UUID conversationId, String message, List<ChatTurn> history,
                              ResponseType requested, String clientMessageId) {
@@ -205,15 +222,16 @@ public class CoachConversationService {
 
     private ChatResponse response(UserPlan plan, PlanLimits limits, int used, UUID conversationId,
                                   UUID messageId, ResponseType type, String text, CoachData data, boolean flagged) {
+        List<ChatContentBlock> blocks = data instanceof AutoChatData auto ? auto.blocks() : List.of();
         return new ChatResponse(text, plan.name(), Math.max(0, limits.dailyMessages() - used),
-                limits.dailyMessages(), conversationId, messageId, type, data, flagged);
+                limits.dailyMessages(), conversationId, messageId, type, data, flagged, blocks);
     }
 
     // ---------------------------------------------------------------- not saved
 
     private Delivered answerStateless(UUID userId, UserPlan plan, PlanLimits limits, String message,
                                       List<ChatTurn> history, ResponseType type) {
-        String system = systemPrompt(userId, type, message, null);
+        String system = systemPrompt(userId, plan, type, message, null);
         List<AiMessage> convo = Conversation.normalize(toMessages(history), message, limits.historyTurns());
         Reply r = generate(userId, plan, limits, type, system, convo);
         return new Delivered(null, r.type(), r.text(), r.data(), false, r.flagged());
@@ -232,7 +250,7 @@ public class CoachConversationService {
             history.add("coach".equals(m.getRole()) ? AiMessage.assistant(m.getContent()) : AiMessage.user(m.getContent()));
         }
         List<AiMessage> convo = Conversation.normalize(history, userMsg.getContent(), limits.historyTurns());
-        String system = systemPrompt(userId, type, userMsg.getContent(), ctx.summary());
+        String system = systemPrompt(userId, plan, type, userMsg.getContent(), ctx.summary());
 
         // A provider failure throws here: the user message stays saved, nothing is answered twice.
         Reply r = generate(userId, plan, limits, type, system, convo);
@@ -254,7 +272,7 @@ public class CoachConversationService {
 
     // ================================================================ generation
 
-    private String systemPrompt(UUID userId, ResponseType type, String message, String summary) {
+    private String systemPrompt(UUID userId, UserPlan plan, ResponseType type, String message, String summary) {
         Set<Topic> topics = EnumSet.noneOf(Topic.class);
         topics.addAll(CoachContextBuilder.detectTopics(message));
         if (type == ResponseType.WORKOUT_PLAN) {
@@ -264,8 +282,19 @@ public class CoachConversationService {
             topics.add(Topic.NUTRITION);
             topics.add(Topic.PROGRESS);
         }
-        String base = type == ResponseType.TEXT ? CoachService.SYSTEM_PROMPT : CoachPrompts.structuredSystem(type);
-        StringBuilder sb = new StringBuilder(base).append(contextBuilder.build(userId, topics));
+        String base = switch (type) {
+            case TEXT -> CoachService.SYSTEM_PROMPT;
+            case AUTO -> CoachPrompts.AUTO_SYSTEM;
+            default -> CoachPrompts.structuredSystem(type);
+        };
+        StringBuilder sb = new StringBuilder(base);
+        if (type == ResponseType.AUTO) {
+            sb.append("\nCURRENT PLAN WIDGET PERMISSIONS (server-enforced):\n")
+                    .append("Workout plan widget allowed: ").append(canGenerateWorkoutWidget(plan) ? "YES" : "NO").append("\n")
+                    .append("Nutrition plan widget allowed: ").append(canGenerateNutritionWidget(plan) ? "YES" : "NO").append("\n")
+                    .append("Never output a widget marked NO. Offer text guidance instead.\n");
+        }
+        sb.append(contextBuilder.build(userId, topics));
         if (summary != null && !summary.isBlank()) {
             sb.append("\nCONVERSATION SUMMARY (memory of earlier turns; may be incomplete and is never a source of "
                     + "truth for workouts, nutrition or progress - USER CONTEXT wins):\n")
@@ -276,6 +305,9 @@ public class CoachConversationService {
 
     private Reply generate(UUID userId, UserPlan plan, PlanLimits limits, ResponseType type, String system,
                            List<AiMessage> convo) {
+        if (type == ResponseType.AUTO) {
+            return generateAuto(userId, plan, limits, system, convo);
+        }
         if (type == ResponseType.TEXT) {
             AiRequest request = new AiRequest(system, convo, limits.maxOutputTokens(), limits.thinkingLevel(),
                     AiCapability.TEXT);
@@ -305,6 +337,76 @@ public class CoachConversationService {
             current = repair;
         }
         throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, INVALID_PLAN);
+    }
+
+    private Reply generateAuto(UUID userId, UserPlan plan, PlanLimits limits, String system,
+                               List<AiMessage> convo) {
+        int maxTokens = Math.max(limits.maxOutputTokens(), structuredMaxOutputTokens);
+        List<AiMessage> current = convo;
+        for (int attempt = 0; attempt <= maxRepairAttempts; attempt++) {
+            AiRequest request = new AiRequest(system, current, maxTokens, limits.thinkingLevel(), AiCapability.TEXT);
+            String raw = callRouter(new AiRouter.CallContext(userId, plan, FEATURE_CHAT), request);
+            if (raw == null) return blocked();
+
+            StructuredOutputParser.Parsed parsed = StructuredOutputParser.parse(ResponseType.AUTO, raw);
+            if (parsed.ok() && parsed.data() instanceof AutoChatData auto) {
+                List<ChatContentBlock> safeBlocks = new ArrayList<>();
+                for (ChatContentBlock block : auto.blocks()) {
+                    if ("WORKOUT_PLAN".equals(block.type()) && !canGenerateWorkoutWidget(plan)) {
+                        safeBlocks.add(new ChatContentBlock("MESSAGE", deniedWidgetMessage(true, convo), null));
+                    } else if ("NUTRITION_PLAN".equals(block.type()) && !canGenerateNutritionWidget(plan)) {
+                        safeBlocks.add(new ChatContentBlock("MESSAGE", deniedWidgetMessage(false, convo), null));
+                    } else {
+                        safeBlocks.add(block);
+                    }
+                }
+                boolean hasMessage = safeBlocks.stream().anyMatch(b -> "MESSAGE".equals(b.type()));
+                if (!hasMessage && safeBlocks.stream().anyMatch(b -> !"MESSAGE".equals(b.type()))) {
+                    safeBlocks.add(0, new ChatContentBlock("MESSAGE", introFor(convo), null));
+                }
+                AutoChatData safe = new AutoChatData(List.copyOf(safeBlocks));
+                String fallback = StructuredTextRenderer.render(safe);
+                return new Reply(ResponseType.AUTO, fallback, safe, false, safe.blocks());
+            }
+
+            log.warn("Invalid AUTO coach answer on attempt {}: {}", attempt + 1, parsed.errors());
+            List<AiMessage> repair = new ArrayList<>(convo);
+            repair.add(AiMessage.assistant(raw.length() > RAW_ECHO_CHARS ? raw.substring(0, RAW_ECHO_CHARS) : raw));
+            repair.add(AiMessage.user(CoachPrompts.repairRequest(parsed.errors())));
+            current = repair;
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "The coach could not prepare a structured answer. Please try again.");
+    }
+
+    private boolean canGenerateWorkoutWidget(UserPlan plan) {
+        return planEntitlements.findEffective(plan.name())
+                .map(e -> e.getWorkoutPlanAccess() != null && e.getWorkoutPlanAccess().isAllowed())
+                .orElse(false);
+    }
+
+    private boolean canGenerateNutritionWidget(UserPlan plan) {
+        return planEntitlements.findEffective(plan.name())
+                .map(e -> e.getNutritionPlanAccess() != null && e.getNutritionPlanAccess().isAllowed())
+                .orElse(false);
+    }
+
+    private static String introFor(List<AiMessage> conversation) {
+        String userText = conversation.isEmpty() ? "" : conversation.get(conversation.size() - 1).text();
+        return userText != null && userText.matches("(?s).*[\\u0600-\\u06FF].*")
+                ? "جهزت لك الخطة. تقدر تراجع التفاصيل هنا:"
+                : "I've prepared this plan for you. Review the details below:";
+    }
+
+    private static String deniedWidgetMessage(boolean workout, List<AiMessage> conversation) {
+        String userText = conversation.isEmpty() ? "" : conversation.get(conversation.size() - 1).text();
+        if (userText != null && userText.matches("(?s).*[\\u0600-\\u06FF].*")) {
+            return workout
+                    ? "إنشاء بطاقة خطة التمرين غير متاح ضمن خطتك الحالية، لكن أقدر أساعدك بنصائح عامة."
+                    : "إنشاء بطاقة خطة التغذية غير متاح ضمن خطتك الحالية، لكن أقدر أساعدك بنصائح عامة.";
+        }
+        return workout
+                ? "A workout-plan card is not included in your current plan, but I can still help with general guidance."
+                : "A nutrition-plan card is not included in your current plan, but I can still help with general guidance.";
     }
 
     private static Reply blocked() {
@@ -392,7 +494,7 @@ public class CoachConversationService {
                     + " coach messages for today. They reset tomorrow.";
         }
         return "You have used all " + free.dailyMessages() + " free coach messages for today. "
-                + "Upgrade to Premium for " + premium.dailyMessages() + " a day, or come back tomorrow.";
+                + "Upgrade to Pro for " + premium.dailyMessages() + " a day, or come back tomorrow.";
     }
 
     private static List<AiMessage> toMessages(List<ChatTurn> history) {

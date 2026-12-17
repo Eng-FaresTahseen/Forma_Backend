@@ -144,7 +144,7 @@ public class AiQuotaReservationService {
     public Reservation reserve(UUID userId, String feature, long maxTokens, BigDecimal maxCostUsd, String idempotencyKey) {
         User user = users.findById(userId)
                 .orElseThrow(() -> new AiQuotaException(AiQuotaException.Reason.USER_NOT_FOUND, "Unknown user."));
-        // Effective plan: an expired PRO is FREE; a stored MAX is not a tier yet (= FREE). MAX is never granted here.
+        // Effective plan comes from the authenticated user record: expired paid plans fall back to FREE; active MAX stays MAX.
         return reserveForPlan(userId, user.getEffectivePlan().name(), feature, maxTokens, maxCostUsd, idempotencyKey);
     }
 

@@ -16,6 +16,16 @@ public final class StructuredTextRenderer {
         if (data instanceof WorkoutPlanData w) return workout(w);
         if (data instanceof NutritionPlanData n) return nutrition(n);
         if (data instanceof FoodAnalysisData f) return food(f);
+        if (data instanceof AutoChatData a) {
+            StringBuilder out = new StringBuilder();
+            for (ChatContentBlock block : a.blocks()) {
+                String part = block.type().equals("MESSAGE") ? block.text() : render(block.data());
+                if (part == null || part.isBlank()) continue;
+                if (out.length() > 0) out.append("\n\n");
+                out.append(part);
+            }
+            return out.toString();
+        }
         return "";
     }
 

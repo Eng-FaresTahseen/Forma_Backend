@@ -10,8 +10,8 @@ import java.util.Optional;
 
 /**
  * Read access to plan AI entitlements through the plan catalogue (Milestone 3C-2A). Later milestones ask this
- * service instead of writing {@code plan == FREE/PRO} conditions. Read-only; nothing enforces the values yet.
- * The legacy code PREMIUM resolves to PRO. A plan without a row (MAX) has no entitlements.
+ * service instead of writing {@code plan == FREE/PRO} conditions. Read-only lookup used by quota enforcement and feature access.
+ * The legacy code PREMIUM resolves to PRO. MAX is an active, hidden, administrator-assigned plan with its own entitlement row.
  */
 @Service
 public class PlanEntitlementService {
@@ -33,7 +33,7 @@ public class PlanEntitlementService {
 
     /**
      * The entitlement a plan grants right now: the row exists, is enabled, AND the plan is active in the catalogue.
-     * Empty for MAX (inactive, no row), unknown plans, disabled entitlements and inactive plans.
+     * Empty for unknown plans, missing/disabled entitlements and inactive plans.
      */
     @Transactional(readOnly = true)
     public Optional<PlanAiEntitlement> findEffective(String planCode) {

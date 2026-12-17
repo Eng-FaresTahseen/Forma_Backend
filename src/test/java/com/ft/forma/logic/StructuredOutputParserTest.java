@@ -1,6 +1,7 @@
 package com.ft.forma.logic;
 
 import com.ft.forma.dto.CoachDtos.ResponseType;
+import com.ft.forma.dto.StructuredDtos.AutoChatData;
 import com.ft.forma.dto.StructuredDtos.NutritionPlanData;
 import com.ft.forma.dto.StructuredDtos.WorkoutPlanData;
 import org.junit.jupiter.api.Test;
@@ -75,6 +76,49 @@ class StructuredOutputParserTest {
         assertNotNull(json);
         assertEquals(p.data(), StructuredOutputParser.fromJson("WORKOUT_PLAN", json));
         assertNull(StructuredOutputParser.fromJson("TEXT", json));
+    }
+
+
+    @Test
+    void autoResponseSupportsMessageAndMultipleStructuredWidgets() {
+        String response = """
+                {"blocks":[
+                  {"type":"MESSAGE","text":"جهزت لك خطتك، ودي تفاصيل التمرين والتغذية."},
+                  {"type":"WORKOUT_PLAN","data":{"title":"Strength Plan","goal":"Build strength","days":[
+                    {"name":"Day 1","focus":"Full body","exercises":[{"name":"Squat","sets":3,"reps":"8-10","restSeconds":90,"notes":null}]}
+                  ],"notes":[]}},
+                  {"type":"NUTRITION_PLAN","data":{"title":"Daily Nutrition","caloriesKcal":2000,"proteinGrams":140,"carbsGrams":200,"fatGrams":65,
+                    "meals":[{"name":"Breakfast","caloriesKcal":450,"notes":null,"items":[{"food":"Eggs","quantity":2,"unit":"piece","caloriesKcal":140}]}],"notes":[]}}
+                ]}
+                """;
+        var parsed = StructuredOutputParser.parse(ResponseType.AUTO, response);
+        assertTrue(parsed.ok(), parsed.errors().toString());
+        AutoChatData data = (AutoChatData) parsed.data();
+        assertEquals(3, data.blocks().size());
+        assertEquals("MESSAGE", data.blocks().get(0).type());
+        assertEquals("WORKOUT_PLAN", data.blocks().get(1).type());
+        assertEquals("NUTRITION_PLAN", data.blocks().get(2).type());
+
+        String stored = StructuredOutputParser.toJson(data);
+        assertNotNull(stored);
+        assertEquals(data, StructuredOutputParser.fromJson("AUTO", stored));
+        String fallback = StructuredTextRenderer.render(data);
+        assertTrue(fallback.contains("جهزت لك خطتك"));
+        assertTrue(fallback.contains("Strength Plan"));
+        assertTrue(fallback.contains("Daily Nutrition"));
+    }
+
+    @Test
+    void autoResponseRejectsUnknownOrDuplicateWidgetTypes() {
+        assertFalse(StructuredOutputParser.parse(ResponseType.AUTO,
+                "{\"blocks\":[{\"type\":\"VIDEO\",\"text\":\"x\"}]}").ok());
+        String duplicate = """
+                {"blocks":[
+                  {"type":"WORKOUT_PLAN","data":{"title":"One","days":[{"name":"D","exercises":[{"name":"Squat"}]}]}},
+                  {"type":"WORKOUT_PLAN","data":{"title":"Two","days":[{"name":"D","exercises":[{"name":"Squat"}]}]}}
+                ]}
+                """;
+        assertFalse(StructuredOutputParser.parse(ResponseType.AUTO, duplicate).ok());
     }
 
     @Test

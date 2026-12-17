@@ -18,7 +18,7 @@ public final class CoachDtos {
      * through /chat or a conversation is refused with 400 because that needs an image.
      */
     public enum ResponseType {
-        TEXT, WORKOUT_PLAN, NUTRITION_PLAN, FOOD_ANALYSIS
+        TEXT, AUTO, WORKOUT_PLAN, NUTRITION_PLAN, FOOD_ANALYSIS
     }
 
     /** One earlier message of the conversation. role is "user" or "coach". */
@@ -33,7 +33,8 @@ public final class CoachDtos {
      *
      * Optional since Milestone 2A (all may be left out, the old request still works):
      *  - conversationId: continue a saved conversation (the server then ignores history);
-     *  - responseType: TEXT (default), WORKOUT_PLAN or NUTRITION_PLAN;
+     *  - responseType: TEXT (legacy plain text), AUTO (AI chooses text and/or plan widgets),
+     *    WORKOUT_PLAN or NUTRITION_PLAN;
      *  - clientMessageId: any unique string (a UUID) so a retried request is never saved twice.
      */
     public record ChatRequest(
@@ -47,9 +48,9 @@ public final class CoachDtos {
     /**
      * reply + what is left of today's allowance (plan = "FREE" or "PRO").
      * reply, plan, remaining and dailyLimit are the original fields and never change meaning.
-     * New: conversationId / messageId (null when nothing was saved), type (the discriminator) and
-     * data (null for TEXT, otherwise the structured payload that matches type). For structured
-     * answers reply holds a readable plain-text version, so old app versions still show something useful.
+     * New: conversationId / messageId (null when nothing was saved), type (the discriminator),
+     * data and ordered blocks. For AUTO responses, blocks preserve the sequence of messages and
+     * workout/nutrition widgets. reply remains a readable plain-text fallback for older app versions.
      */
     public record ChatResponse(
             String reply,
@@ -60,17 +61,28 @@ public final class CoachDtos {
             UUID messageId,
             ResponseType type,
             CoachData data,
-            boolean flagged
+            boolean flagged,
+            List<com.ft.forma.dto.StructuredDtos.ChatContentBlock> blocks
     ) {
+        public ChatResponse {
+            blocks = blocks == null ? List.of() : List.copyOf(blocks);
+        }
         /** Backward-compatible original four-field answer. */
         public ChatResponse(String reply, String plan, int remaining, int dailyLimit) {
-            this(reply, plan, remaining, dailyLimit, null, null, ResponseType.TEXT, null, false);
+            this(reply, plan, remaining, dailyLimit, null, null, ResponseType.TEXT, null, false, List.of());
         }
 
         /** Backward-compatible structured response constructor. */
         public ChatResponse(String reply, String plan, int remaining, int dailyLimit,
                             UUID conversationId, UUID messageId, ResponseType type, CoachData data) {
-            this(reply, plan, remaining, dailyLimit, conversationId, messageId, type, data, false);
+            this(reply, plan, remaining, dailyLimit, conversationId, messageId, type, data, false, List.of());
+        }
+
+        /** Backward-compatible response including the original safety flag. */
+        public ChatResponse(String reply, String plan, int remaining, int dailyLimit,
+                            UUID conversationId, UUID messageId, ResponseType type, CoachData data,
+                            boolean flagged) {
+            this(reply, plan, remaining, dailyLimit, conversationId, messageId, type, data, flagged, List.of());
         }
     }
 

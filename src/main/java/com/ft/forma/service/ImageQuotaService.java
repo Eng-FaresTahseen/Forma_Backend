@@ -15,7 +15,7 @@ import java.util.UUID;
 
 /**
  * Daily food-photo analysis quota (separate from the chat quota). "Today" follows
- * coach.quota-timezone. Limits: coach.image.free.daily (default 0) and coach.image.premium.daily
+ * coach.quota-timezone. Limits: coach.image.free.daily (default 0) and coach.image.pro.daily
  * (default 5) and coach.image.max.daily (MAX, default 15, provisional). The caller passes the SERVER-side effective plan, never one sent by the app.
  */
 @Service
@@ -27,12 +27,12 @@ public class ImageQuotaService {
     private final ImageUsageRepository repository;
     private final ZoneId zone;
     private final int freeDaily;
-    private final int premiumDaily;
+    private final int proDaily;
     private final int maxDaily;
 
     /** Pre-MAX signature; MAX gets its provisional default of 15 a day. */
-    public ImageQuotaService(ImageUsageRepository repository, String zoneId, int freeDaily, int premiumDaily) {
-        this(repository, zoneId, freeDaily, premiumDaily, 15);
+    public ImageQuotaService(ImageUsageRepository repository, String zoneId, int freeDaily, int proDaily) {
+        this(repository, zoneId, freeDaily, proDaily, 15);
     }
 
     @Autowired
@@ -40,7 +40,7 @@ public class ImageQuotaService {
             ImageUsageRepository repository,
             @Value("${coach.quota-timezone:UTC}") String zoneId,
             @Value("${coach.image.free.daily:0}") int freeDaily,
-            @Value("${coach.image.premium.daily:5}") int premiumDaily,
+            @Value("${coach.image.pro.daily:${coach.image.premium.daily:5}}") int proDaily,
             @Value("${coach.image.max.daily:15}") int maxDaily
     ) {
         this.repository = repository;
@@ -52,7 +52,7 @@ public class ImageQuotaService {
         }
         this.zone = z;
         this.freeDaily = Math.max(0, freeDaily);
-        this.premiumDaily = Math.max(0, premiumDaily);
+        this.proDaily = Math.max(0, proDaily);
         this.maxDaily = Math.max(0, maxDaily);
     }
 
@@ -60,7 +60,7 @@ public class ImageQuotaService {
         if (plan == null) return freeDaily;
         return switch (plan) {
             case MAX -> maxDaily;
-            case PRO -> premiumDaily;
+            case PRO -> proDaily;
             case FREE -> freeDaily;
         };
     }

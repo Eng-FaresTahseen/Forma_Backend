@@ -75,7 +75,7 @@ public class CoachPlans {
                 atLeast1(freeDaily), atLeast1(freeHistory), atLeast1(freeTokens),
                 baseModel, baseThinking);
 
-        // Premium falls back to the free model/thinking unless it has its own.
+        // Pro falls back to the free model/thinking unless it has its own.
         this.premium = new PlanLimits("PRO",
                 atLeast1(premiumDaily), atLeast1(premiumHistory), atLeast1(premiumTokens),
                 orDefault(premiumModel, baseModel),
@@ -98,7 +98,7 @@ public class CoachPlans {
                     max.maxOutputTokens(), premium.maxOutputTokens());
         }
 
-        // A typo in an environment variable could silently make Premium worse than Free.
+        // A typo in an environment variable could silently make Pro worse than Free.
         if (premium.dailyMessages() <= free.dailyMessages()
                 || premium.historyTurns() < free.historyTurns()
                 || premium.maxOutputTokens() < free.maxOutputTokens()) {

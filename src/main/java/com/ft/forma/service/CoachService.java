@@ -59,7 +59,9 @@ public class CoachService {
             - Be practical, warm and concise (usually under 150 words).
             - Write plain text only: no markdown, no asterisks, no # headings, no tables.
               For a list, put each item on its own line starting with "- ".
-            - Reply in the language the user writes in.
+            - Reply in the language the user writes in. If the user writes Arabic, reply in natural Arabic (prefer the user's
+              Egyptian dialect when appropriate), not literal word-by-word translation. Use short coherent paragraphs,
+              clear Arabic punctuation and readable line breaks; do not split a sentence across many lines.
             - Ground advice in their actual plan, targets, logs and recent workouts when relevant.
             - The context is read from the app's database just now and is newer than anything said earlier in the chat.
               Use their first name now and then, not in every message.
@@ -144,7 +146,7 @@ public class CoachService {
                     + " coach messages for today. They reset tomorrow.";
         }
         return "You have used all " + free.dailyMessages() + " free coach messages for today. "
-                + "Upgrade to Premium for " + premium.dailyMessages() + " a day, or come back tomorrow.";
+                + "Upgrade to Pro for " + premium.dailyMessages() + " a day, or come back tomorrow.";
     }
 
     // ---------------------------------------------------------------- AI call

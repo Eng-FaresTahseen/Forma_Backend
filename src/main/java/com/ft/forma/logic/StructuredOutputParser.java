@@ -32,7 +32,9 @@ public final class StructuredOutputParser {
         if (root == null) return new Parsed(null, errors);
 
         CoachData data;
-        if (type == ResponseType.WORKOUT_PLAN) {
+        if (type == ResponseType.AUTO) {
+            data = auto(root, errors);
+        } else if (type == ResponseType.WORKOUT_PLAN) {
             data = workout(root, errors);
         } else if (type == ResponseType.NUTRITION_PLAN) {
             data = nutrition(root, errors);
@@ -59,6 +61,9 @@ public final class StructuredOutputParser {
     public static CoachData fromJson(String type, String json) {
         if (json == null || json.isBlank() || type == null) return null;
         try {
+            if (ResponseType.AUTO.name().equals(type)) {
+                return parse(ResponseType.AUTO, json).data();
+            }
             if (ResponseType.WORKOUT_PLAN.name().equals(type)) {
                 return JsonSupport.MAPPER.readValue(json, WorkoutPlanData.class);
             }
@@ -102,6 +107,72 @@ public final class StructuredOutputParser {
             errors.add("the answer is not valid JSON");
             return null;
         }
+    }
+
+    // ---------------------------------------------------------------- AUTO chat components
+
+    private static AutoChatData auto(JsonNode root, List<String> errors) {
+        JsonNode blocksNode = root.path("blocks");
+        if (!blocksNode.isArray() || blocksNode.size() < 1 || blocksNode.size() > 4) {
+            error(errors, "blocks must be a list of 1 to 4 components");
+            return null;
+        }
+        List<ChatContentBlock> blocks = new ArrayList<>();
+        boolean hasWorkout = false;
+        boolean hasNutrition = false;
+        int index = 0;
+        for (JsonNode block : blocksNode) {
+            String path = "blocks[" + index + "]";
+            if (!block.isObject()) {
+                error(errors, path + " must be an object");
+                index++;
+                continue;
+            }
+            String type = block.path("type").asText("").trim().toUpperCase(java.util.Locale.ROOT);
+            switch (type) {
+                case "MESSAGE" -> {
+                    String text = text(block, "text", 1200, true, path, errors);
+                    if (text != null && !text.isBlank()) blocks.add(new ChatContentBlock("MESSAGE", text, null));
+                }
+                case "WORKOUT_PLAN" -> {
+                    if (hasWorkout) {
+                        error(errors, path + " duplicates WORKOUT_PLAN");
+                    } else {
+                        hasWorkout = true;
+                        JsonNode dataNode = block.path("data");
+                        if (!dataNode.isObject()) {
+                            error(errors, path + ".data must be an object");
+                        } else {
+                            List<String> nested = new ArrayList<>();
+                            WorkoutPlanData plan = workout(dataNode, nested);
+                            nested.forEach(e -> error(errors, path + ".data." + e));
+                            if (nested.isEmpty()) blocks.add(new ChatContentBlock("WORKOUT_PLAN", null, plan));
+                        }
+                    }
+                }
+                case "NUTRITION_PLAN" -> {
+                    if (hasNutrition) {
+                        error(errors, path + " duplicates NUTRITION_PLAN");
+                    } else {
+                        hasNutrition = true;
+                        JsonNode dataNode = block.path("data");
+                        if (!dataNode.isObject()) {
+                            error(errors, path + ".data must be an object");
+                        } else {
+                            List<String> nested = new ArrayList<>();
+                            NutritionPlanData plan = nutrition(dataNode, nested);
+                            nested.forEach(e -> error(errors, path + ".data." + e));
+                            if (nested.isEmpty()) blocks.add(new ChatContentBlock("NUTRITION_PLAN", null, plan));
+                        }
+                    }
+                }
+                default -> error(errors, path + ".type must be MESSAGE, WORKOUT_PLAN or NUTRITION_PLAN");
+            }
+            index++;
+            if (errors.size() >= MAX_ERRORS) break;
+        }
+        if (blocks.isEmpty() && errors.isEmpty()) error(errors, "at least one valid component is required");
+        return errors.isEmpty() ? new AutoChatData(List.copyOf(blocks)) : null;
     }
 
     // ---------------------------------------------------------------- WORKOUT_PLAN

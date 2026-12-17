@@ -10,6 +10,12 @@ public final class StructuredDtos {
 
     private StructuredDtos() {}
 
+    /** One ordered component in an AUTO coach response. MESSAGE carries text; plan blocks carry data. */
+    public record ChatContentBlock(String type, String text, CoachData data) {}
+
+    /** Persistable payload for an AUTO chat response containing one or more components. */
+    public record AutoChatData(List<ChatContentBlock> blocks) implements CoachData {}
+
     // ---------------------------------------------------------------- WORKOUT_PLAN
 
     public record WorkoutPlanData(

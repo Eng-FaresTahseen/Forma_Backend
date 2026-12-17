@@ -34,7 +34,7 @@ public class PlanCatalogueSeeder implements ApplicationRunner {
 
     public PlanCatalogueSeeder(PlanDefinitionRepository repository,
                                @Value("${plans.seed.currency:EGP}") String currency,
-                               @Value("${plans.seed.pro.monthly-price:149}") BigDecimal proMonthly,
+                               @Value("${plans.seed.pro.monthly-price:199}") BigDecimal proMonthly,
                                @Value("${plans.seed.pro.annual-price:1490}") BigDecimal proAnnual) {
         this.repository = repository;
         this.currency = currency;

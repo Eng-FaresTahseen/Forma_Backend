@@ -69,11 +69,11 @@ public class CoachContextBuilder {
             "workout", "exercise", "train", "gym", "plan", "routine", "split", "squat", "bench", "deadlift",
             "muscle", "lift", "sets", "reps", "cardio", "stretch", "warm up", "warm-up",
             "session", "streak", "consisten", "adheren",
-            "تمرين", "تمارين", "جيم", "عضل", "رياضة"};
+            "تمرين", "تمارين", "جيم", "عضل", "رياضة", "خطة", "جدول", "برنامج", "بلان", "تدريب"};
     private static final String[] NUTRITION_WORDS = {
             "eat", "meal", "food", "diet", "calorie", "protein", "carb", "macro", "nutrition", "breakfast",
             "lunch", "dinner", "snack", "water", "hungry", "recipe", "kcal",
-            "وجبة", "وجبات", "أكل", "اكل", "سعرات", "بروتين", "دايت", "غذاء", "نظام غذائي"};
+            "وجبة", "وجبات", "أكل", "اكل", "سعرات", "بروتين", "دايت", "غذاء", "غذائ", "تغذية", "نظام غذائي", "أكل صحي"};
     private static final String[] PROGRESS_WORDS = {
             "progress", "weight", "lose", "gain", "bulk", "cutting", "kg", "measure", "trend", "plateau",
             "وزن", "تخسيس", "تضخيم", "تقدم", "اخس", "أخس", "أزيد"};
