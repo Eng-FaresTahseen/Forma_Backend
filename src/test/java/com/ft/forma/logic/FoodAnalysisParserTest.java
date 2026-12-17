@@ -52,10 +52,20 @@ class FoodAnalysisParserTest {
     }
 
     @Test
-    void emptyItemsAreRejected() {
+    void emptyItemsAreAcceptedOnlyWhenNoFoodIsExplained() {
         var p = StructuredOutputParser.parse(ResponseType.FOOD_ANALYSIS,
-                "{\"items\":[],\"uncertainties\":[\"No food visible\"]}");
-        assertFalse(p.ok());
+                "{\"items\":[],\"uncertainties\":[\"No food is visible in this photo\"]}");
+        assertTrue(p.ok(), p.errors().toString());
+        FoodAnalysisData d = (FoodAnalysisData) p.data();
+        assertTrue(d.items().isEmpty());
+        assertNull(d.totals().caloriesKcal());
+        String rendered = StructuredTextRenderer.render(d);
+        assertTrue(rendered.contains("couldn't identify any food"));
+        assertFalse(rendered.contains("0 kcal"));
+
+        var unexplained = StructuredOutputParser.parse(ResponseType.FOOD_ANALYSIS,
+                "{\"items\":[]}");
+        assertFalse(unexplained.ok());
     }
 
     @Test

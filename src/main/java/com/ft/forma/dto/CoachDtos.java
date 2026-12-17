@@ -59,11 +59,18 @@ public final class CoachDtos {
             UUID conversationId,
             UUID messageId,
             ResponseType type,
-            CoachData data
+            CoachData data,
+            boolean flagged
     ) {
-        /** The original four-field answer (a plain TEXT reply that was not saved). */
+        /** Backward-compatible original four-field answer. */
         public ChatResponse(String reply, String plan, int remaining, int dailyLimit) {
-            this(reply, plan, remaining, dailyLimit, null, null, ResponseType.TEXT, null);
+            this(reply, plan, remaining, dailyLimit, null, null, ResponseType.TEXT, null, false);
+        }
+
+        /** Backward-compatible structured response constructor. */
+        public ChatResponse(String reply, String plan, int remaining, int dailyLimit,
+                            UUID conversationId, UUID messageId, ResponseType type, CoachData data) {
+            this(reply, plan, remaining, dailyLimit, conversationId, messageId, type, data, false);
         }
     }
 

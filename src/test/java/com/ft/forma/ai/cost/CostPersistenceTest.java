@@ -82,14 +82,28 @@ class CostPersistenceTest {
     }
 
     @Test
-    void seederInsertsOnlyMissingVerifiedPricesAndNoGroqEntries() {
+    void seederInsertsOnlyMissingVerifiedPricesIncludingCurrentGroqModels() {
         AiModelPriceRepository prices = mock(AiModelPriceRepository.class);
         when(prices.existsByProviderAndModelAndVersion(any(), any(), any())).thenReturn(false);
-        new AiPriceSeeder(prices).run(null);
-        ArgumentCaptor<AiModelPrice> cap = ArgumentCaptor.forClass(AiModelPrice.class);
-        verify(prices, times(2)).save(cap.capture());
-        assertTrue(cap.getAllValues().stream().noneMatch(p -> p.getProvider().equals("GROQ"))); // unverified -> stays UNKNOWN
 
+        new AiPriceSeeder(prices).run(null);
+
+        ArgumentCaptor<AiModelPrice> cap = ArgumentCaptor.forClass(AiModelPrice.class);
+        verify(prices, times(4)).save(cap.capture());
+        List<AiModelPrice> seeded = cap.getAllValues();
+
+        assertEquals(1, seeded.stream().filter(p -> p.getProvider().equals("GEMINI")).count());
+        assertEquals(2, seeded.stream().filter(p -> p.getProvider().equals("GROQ")).count());
+        assertEquals(1, seeded.stream().filter(p -> p.getProvider().equals("OPENROUTER")).count());
+        assertTrue(seeded.stream().anyMatch(p -> p.getProvider().equals("GROQ")
+                && p.getModel().equals("openai/gpt-oss-20b")));
+        assertTrue(seeded.stream().anyMatch(p -> p.getProvider().equals("GROQ")
+                && p.getModel().equals("openai/gpt-oss-120b")));
+        assertFalse(seeded.stream().anyMatch(p -> p.getProvider().equals("GROQ")
+                && (p.getModel().contains("llama-3.1") || p.getModel().contains("llama-3.3"))),
+                "Retired Groq Llama routes must not be seeded as current prices");
+
+        // A second run must leave existing versioned prices untouched.
         reset(prices);
         when(prices.existsByProviderAndModelAndVersion(any(), any(), any())).thenReturn(true);
         new AiPriceSeeder(prices).run(null);

@@ -35,6 +35,7 @@ import java.util.UUID;
  * - Codes come from SecureRandom, are mailed through {@link EmailService} and are never logged or returned.
  * - Only HMAC-SHA256(PASSWORD_RESET_CODE_PEPPER, "password-reset:userId:code") is stored, in its own table
  *   (password_reset_challenge). The pepper is dedicated: it is not the email-verification pepper and not the JWT secret.
+ *   If it is not configured, password-reset endpoints are safely disabled while the rest of the application starts normally.
  * - A code is single use, expires (default 15 minutes), locks after a number of wrong guesses (default 5), and a new code
  *   replaces the previous one. Requests are limited by a resend cooldown and an hourly cap.
  * - Anti-enumeration: {@link #requestReset} never throws for business reasons and returns nothing, so the endpoint answers
@@ -63,6 +64,7 @@ public class PasswordResetService {
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
     private final byte[] pepper;
+    private final boolean configured;
     private final Duration ttl;
     private final int maxAttempts;
     private final Duration cooldown;
@@ -75,7 +77,7 @@ public class PasswordResetService {
             RefreshTokenRepository refreshTokens,
             EmailService email,
             PasswordEncoder passwordEncoder,
-            @Value("${password.reset.code-pepper}") String pepper,
+            @Value("${password.reset.code-pepper:}") String pepper,
             @Value("${password.reset.ttl-minutes:15}") long ttlMinutes,
             @Value("${password.reset.max-attempts:5}") int maxAttempts,
             @Value("${password.reset.resend-cooldown-seconds:60}") long cooldownSeconds,
@@ -91,10 +93,6 @@ public class PasswordResetService {
             EmailService email, PasswordEncoder passwordEncoder, String pepper, long ttlMinutes, int maxAttempts,
             long cooldownSeconds, int maxRequestsPerHour, Clock clock
     ) {
-        if (pepper == null || pepper.isBlank()) {
-            throw new IllegalArgumentException(
-                    "password.reset.code-pepper (PASSWORD_RESET_CODE_PEPPER) must be set and not blank.");
-        }
         if (ttlMinutes < 1 || maxAttempts < 1 || cooldownSeconds < 0 || maxRequestsPerHour < 1) {
             throw new IllegalArgumentException("Invalid password reset settings.");
         }
@@ -104,11 +102,19 @@ public class PasswordResetService {
         this.email = email;
         this.passwordEncoder = passwordEncoder;
         this.clock = clock;
-        this.pepper = pepper.getBytes(StandardCharsets.UTF_8);
+        this.configured = pepper != null && !pepper.isBlank();
+        this.pepper = configured ? pepper.getBytes(StandardCharsets.UTF_8) : new byte[0];
+        if (!configured) {
+            log.warn("Password reset is disabled: PASSWORD_RESET_CODE_PEPPER is not configured. Other app features remain available.");
+        }
         this.ttl = Duration.ofMinutes(ttlMinutes);
         this.maxAttempts = maxAttempts;
         this.cooldown = Duration.ofSeconds(cooldownSeconds);
         this.maxRequestsPerHour = maxRequestsPerHour;
+    }
+
+    public boolean isConfigured() {
+        return configured;
     }
 
     public long resendCooldownSeconds() {
@@ -130,6 +136,9 @@ public class PasswordResetService {
      */
     @Transactional
     public void requestReset(String rawEmail) {
+        // This is an optional feature-level secret. Missing configuration disables only password
+        // reset rather than preventing the entire API from starting. Never fall back to JWT/email keys.
+        if (!configured) return;
         Instant now = clock.instant();
         Optional<User> found = users.findByEmailIgnoreCase(normalize(rawEmail));
         if (found.isEmpty() || !found.get().isEmailVerified()) {
@@ -173,6 +182,11 @@ public class PasswordResetService {
      */
     @Transactional(noRollbackFor = PasswordResetException.class)
     public void resetPassword(String rawEmail, String rawCode, String newPassword) {
+        if (!configured) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                    "Password reset is temporarily unavailable.");
+        }
         Instant now = clock.instant();
         User user = users.findByEmailIgnoreCase(normalize(rawEmail))
                 .filter(User::isEmailVerified)

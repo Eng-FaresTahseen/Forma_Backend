@@ -55,6 +55,16 @@ public class ProfileService {
                         HttpStatus.NOT_FOUND, "Onboarding is not finished yet."));
     }
 
+    /** Set or clear a user's optional target weight. Onboarding must already be complete. */
+    @Transactional
+    public ProfileDto setTargetWeight(UUID userId, Double targetWeightKg) {
+        Profile profile = profileRepository.findByUser_Id(userId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Onboarding is not finished yet."));
+        profile.setTargetWeightKg(targetWeightKg);
+        return ProfileDto.from(profileRepository.save(profile));
+    }
+
     /** Profile + nutrition goal + workout plan in ONE transaction. Calling again replaces them. */
     @Transactional
     public OnboardingResponse onboard(UUID userId, OnboardingRequest r) {

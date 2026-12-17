@@ -281,11 +281,19 @@ class PasswordResetServiceTest {
     }
 
     @Test
-    void settingsAreValidated_andThePepperIsMandatory() {
+    void missingPepperDisablesOnlyPasswordResetAndDoesNotPreventServiceConstruction() {
         for (String pepper : new String[]{" ", "", null}) {
-            assertThrows(IllegalArgumentException.class, () -> new PasswordResetService(
-                    users, challenges, refreshTokens, email, encoder, pepper, 15, 5, 60, 5, clock));
+            PasswordResetService disabled = new PasswordResetService(
+                    users, challenges, refreshTokens, email, encoder, pepper, 15, 5, 60, 5, clock);
+            assertFalse(disabled.isConfigured());
+            disabled.requestReset(EMAIL); // safe no-op; does not query the user table or send mail
+            assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> disabled.resetPassword(EMAIL, "123456", NEW_PASSWORD));
         }
+    }
+
+    @Test
+    void invalidNumericSettingsAreRejected() {
         assertThrows(IllegalArgumentException.class, () -> new PasswordResetService(
                 users, challenges, refreshTokens, email, encoder, PEPPER, 0, 5, 60, 5, clock));
         assertThrows(IllegalArgumentException.class, () -> new PasswordResetService(

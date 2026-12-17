@@ -74,10 +74,11 @@ public class CoachConversationService {
     private static final int RAW_ECHO_CHARS = 4000;
 
     /** What was produced for one request. */
-    private record Reply(ResponseType type, String text, CoachData data) {}
+    private record Reply(ResponseType type, String text, CoachData data, boolean flagged) {}
 
     /** What was delivered: duplicate = an earlier identical request had already been answered. */
-    private record Delivered(UUID messageId, ResponseType type, String text, CoachData data, boolean duplicate) {}
+    private record Delivered(UUID messageId, ResponseType type, String text, CoachData data,
+                             boolean duplicate, boolean flagged) {}
 
     private final CoachConversationStore store;
     private final CoachContextBuilder contextBuilder;
@@ -175,7 +176,8 @@ public class CoachConversationService {
                     CoachMessage m = replay.get();
                     ResponseType t = typeOf(m.getResponseType());
                     return response(plan, limits, quota.usedToday(userId), conversationId, m.getId(), t,
-                            m.getContent(), StructuredOutputParser.fromJson(m.getResponseType(), m.getPayloadJson()));
+                            m.getContent(), StructuredOutputParser.fromJson(m.getResponseType(), m.getPayloadJson()),
+                            CoachService.BLOCKED_REPLY.equals(m.getContent()));
                 }
             }
         }
@@ -194,7 +196,7 @@ public class CoachConversationService {
                 quota.refund(userId);
                 used = Math.max(0, used - 1);
             }
-            return response(plan, limits, used, conversationId, d.messageId(), d.type(), d.text(), d.data());
+            return response(plan, limits, used, conversationId, d.messageId(), d.type(), d.text(), d.data(), d.flagged());
         } catch (RuntimeException e) {
             quota.refund(userId);
             throw e;
@@ -202,9 +204,9 @@ public class CoachConversationService {
     }
 
     private ChatResponse response(UserPlan plan, PlanLimits limits, int used, UUID conversationId,
-                                  UUID messageId, ResponseType type, String text, CoachData data) {
+                                  UUID messageId, ResponseType type, String text, CoachData data, boolean flagged) {
         return new ChatResponse(text, plan.name(), Math.max(0, limits.dailyMessages() - used),
-                limits.dailyMessages(), conversationId, messageId, type, data);
+                limits.dailyMessages(), conversationId, messageId, type, data, flagged);
     }
 
     // ---------------------------------------------------------------- not saved
@@ -214,7 +216,7 @@ public class CoachConversationService {
         String system = systemPrompt(userId, type, message, null);
         List<AiMessage> convo = Conversation.normalize(toMessages(history), message, limits.historyTurns());
         Reply r = generate(userId, plan, limits, type, system, convo);
-        return new Delivered(null, r.type(), r.text(), r.data(), false);
+        return new Delivered(null, r.type(), r.text(), r.data(), false, r.flagged());
     }
 
     // ---------------------------------------------------------------- saved
@@ -242,11 +244,12 @@ public class CoachConversationService {
         if (!saved.created()) {
             ResponseType t = typeOf(stored.getResponseType());
             return new Delivered(stored.getId(), t, stored.getContent(),
-                    StructuredOutputParser.fromJson(stored.getResponseType(), stored.getPayloadJson()), true);
+                    StructuredOutputParser.fromJson(stored.getResponseType(), stored.getPayloadJson()), true,
+                    CoachService.BLOCKED_REPLY.equals(stored.getContent()));
         }
 
         maybeSummarize(userId, plan, limits, conversationId);
-        return new Delivered(stored.getId(), r.type(), r.text(), r.data(), false);
+        return new Delivered(stored.getId(), r.type(), r.text(), r.data(), false, r.flagged());
     }
 
     // ================================================================ generation
@@ -277,7 +280,7 @@ public class CoachConversationService {
             AiRequest request = new AiRequest(system, convo, limits.maxOutputTokens(), limits.thinkingLevel(),
                     AiCapability.TEXT);
             String text = callRouter(new AiRouter.CallContext(userId, plan, FEATURE_CHAT), request);
-            return text == null ? blocked() : new Reply(ResponseType.TEXT, text, null);
+            return text == null ? blocked() : new Reply(ResponseType.TEXT, text, null, false);
         }
 
         String feature = type == ResponseType.WORKOUT_PLAN ? FEATURE_WORKOUT : FEATURE_NUTRITION;
@@ -291,7 +294,7 @@ public class CoachConversationService {
 
             StructuredOutputParser.Parsed parsed = StructuredOutputParser.parse(type, raw);
             if (parsed.ok()) {
-                return new Reply(type, StructuredTextRenderer.render(parsed.data()), parsed.data());
+                return new Reply(type, StructuredTextRenderer.render(parsed.data()), parsed.data(), false);
             }
             // The log names only the problems (field paths), never the model text or the user's data.
             log.warn("Invalid {} answer on attempt {}: {}", type, attempt + 1, parsed.errors());
@@ -305,7 +308,7 @@ public class CoachConversationService {
     }
 
     private static Reply blocked() {
-        return new Reply(ResponseType.TEXT, CoachService.BLOCKED_REPLY, null);
+        return new Reply(ResponseType.TEXT, CoachService.BLOCKED_REPLY, null, true);
     }
 
     /** The reply text; null when the provider refused the content (a safety block). */

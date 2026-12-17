@@ -68,6 +68,12 @@ public final class StructuredTextRenderer {
     }
 
     private static String food(FoodAnalysisData f) {
+        if (f.items() == null || f.items().isEmpty()) {
+            StringBuilder noFood = new StringBuilder("I couldn't identify any food in this photo, so no nutrition values were estimated.");
+            if (f.summary() != null && !f.summary().isBlank()) noFood.append('\n').append(f.summary());
+            appendSection(noFood, "Could not tell from the photo", f.uncertainties());
+            return noFood.toString();
+        }
         StringBuilder sb = new StringBuilder("Estimate from your photo - not a measurement.");
         if (f.summary() != null) sb.append('\n').append(f.summary());
         for (FoodAnalysisItemData it : f.items()) {

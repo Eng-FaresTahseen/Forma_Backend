@@ -30,6 +30,13 @@ public final class ProfileDtos {
             @NotNull EquipmentEnum equipment
     ) {}
 
+    /** PUT /api/profile/target-weight. Null clears the optional target. */
+    public record TargetWeightRequest(
+            @jakarta.validation.constraints.DecimalMin("20")
+            @jakarta.validation.constraints.DecimalMax("500")
+            Double targetWeightKg
+    ) {}
+
     /** GET /api/profile/me and the "profile" of the onboarding answer. */
     public record ProfileDto(
             GoalEnum goal,

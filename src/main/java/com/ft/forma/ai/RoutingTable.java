@@ -11,7 +11,7 @@ import java.util.Map;
 /**
  * The ordered list of models to try for (plan, capability). Built once from configuration:
  *
- *   AI_ROUTE_FREE_TEXT="groq:llama-3.1-8b-instant,gemini:gemini-3.5-flash-lite"
+ *   AI_ROUTE_FREE_TEXT="groq:openai/gpt-oss-20b,gemini:gemini-3.5-flash-lite"
  *
  * Each entry is "provider:model" (split at the FIRST colon, so OpenRouter names such as
  * "meta-llama/llama-3.3-70b-instruct:free" work). Entries with an unknown provider are

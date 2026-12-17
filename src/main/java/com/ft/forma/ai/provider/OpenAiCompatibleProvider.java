@@ -114,7 +114,7 @@ public abstract class OpenAiCompatibleProvider implements AiProvider {
                 msg.put("content", m.text());
             }
         }
-        body.put("max_tokens", request.maxOutputTokens());
+        body.put("max_completion_tokens", request.maxOutputTokens());
         return body;
     }
 

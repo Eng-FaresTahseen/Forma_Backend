@@ -230,11 +230,6 @@ public final class StructuredOutputParser {
         String summary = text(root, "summary", 300, false, "", errors);
         List<String> assumptions = stringList(root, "assumptions", 10, 200, "", errors);
         List<String> uncertainties = stringList(root, "uncertainties", 10, 200, "", errors);
-        if (assumptions.isEmpty() && uncertainties.isEmpty()) {
-            // A photo estimate that names no assumption at all is over-confident by construction.
-            error(errors, "assumptions or uncertainties must name what cannot be seen "
-                    + "(oil, sauces, hidden ingredients, real weight)");
-        }
 
         String confidence = null;
         JsonNode c = root.path("confidence");
@@ -245,9 +240,18 @@ public final class StructuredOutputParser {
 
         List<FoodAnalysisItemData> items = new ArrayList<>();
         JsonNode itemsNode = root.path("items");
-        if (!itemsNode.isArray() || itemsNode.size() < 1 || itemsNode.size() > MAX_FOOD_ITEMS) {
-            error(errors, "items must be a list of 1 to " + MAX_FOOD_ITEMS + " foods");
+        if (!itemsNode.isArray() || itemsNode.size() > MAX_FOOD_ITEMS) {
+            error(errors, "items must be a list of 0 to " + MAX_FOOD_ITEMS + " foods");
+        } else if (itemsNode.isEmpty()) {
+            if (uncertainties.isEmpty()) {
+                error(errors, "when no food is identified, uncertainties must explain that no food is visible");
+            }
         } else {
+            if (assumptions.isEmpty() && uncertainties.isEmpty()) {
+                // A photo estimate that names no assumption at all is over-confident by construction.
+                error(errors, "assumptions or uncertainties must name what cannot be seen "
+                        + "(oil, sauces, hidden ingredients, real weight)");
+            }
             int i = 0;
             for (JsonNode it : itemsNode) {
                 String p = "items[" + i + "]";

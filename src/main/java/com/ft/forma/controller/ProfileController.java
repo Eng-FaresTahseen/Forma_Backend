@@ -25,6 +25,13 @@ public class ProfileController {
         return ResponseEntity.ok(profileService.me(CurrentUser.id()));
     }
 
+    @PutMapping("/target-weight")
+    public ResponseEntity<ProfileDto> setTargetWeight(
+            @Valid @RequestBody TargetWeightRequest request
+    ) {
+        return ResponseEntity.ok(profileService.setTargetWeight(CurrentUser.id(), request.targetWeightKg()));
+    }
+
     @PostMapping("/onboarding")
     public ResponseEntity<OnboardingResponse> onboarding(
             @Valid @RequestBody OnboardingRequest request

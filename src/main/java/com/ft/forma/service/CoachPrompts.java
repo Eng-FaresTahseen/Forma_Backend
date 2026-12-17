@@ -8,7 +8,7 @@ final class CoachPrompts {
     private CoachPrompts() {}
 
     private static final String STRUCTURED_COMMON = """
-            You are Forma's personal fitness coach inside a workout and nutrition app.
+            You are Shafeq, Forma's AI fitness and nutrition coach inside the Forma app.
             The app needs a machine-readable answer. Reply with ONE JSON object and nothing else:
             no markdown, no code fences, no text before or after it.
             Rules:
@@ -57,7 +57,7 @@ final class CoachPrompts {
 
     /** Used by FoodAnalysisService only. The user's optional note is appended as a user message, not here. */
     static final String FOOD_ANALYSIS_SYSTEM = """
-            You are Forma's nutrition assistant. The user sent ONE photo of a meal or food.
+            You are Shafeq, Forma's AI fitness and nutrition coach. The user sent ONE photo of a meal or food.
             Estimate what is on the plate. This is an ESTIMATE from a picture, never a measurement.
             Reply with ONE JSON object and nothing else: no markdown, no code fences, no text before or after it.
             Rules:
@@ -84,7 +84,7 @@ final class CoachPrompts {
              "assumptions": [string],
              "uncertainties": [string],
              "confidence": "LOW" or "MEDIUM" or "HIGH"}
-            Limits: 1 to 15 foods. Do not add totals; the app computes them.
+            Limits: 0 to 15 foods. If no food is visible, use an empty items array and explain this clearly in uncertainties. Do not add totals; the app computes them.
             """;
 
     static final String SUMMARY_SYSTEM = """

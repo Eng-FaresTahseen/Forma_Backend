@@ -83,8 +83,8 @@ public class AiConfig {
             @Value("${ai.route.premium.vision:}") String premiumVision,
             @Value("${ai.route.max.text:}") String maxText,
             @Value("${ai.route.max.vision:}") String maxVision,
-            @Value("${ai.groq.free-model:llama-3.1-8b-instant}") String groqFree,
-            @Value("${ai.groq.premium-model:llama-3.3-70b-versatile}") String groqPremium,
+            @Value("${ai.groq.free-model:openai/gpt-oss-20b}") String groqFree,
+            @Value("${ai.groq.premium-model:openai/gpt-oss-120b}") String groqPremium,
             @Value("${ai.openrouter.model:" + OPENROUTER_DEFAULT_MODEL + "}") String openRouterModel
     ) {
         // Defaults reuse the coach.model / coach.premium.model the app already has for Gemini.

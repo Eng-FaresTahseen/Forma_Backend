@@ -79,7 +79,7 @@ class ProviderAdaptersTest {
         assertEquals("Bearer secret-groq", c.headers().get("authorization"));
         assertTrue(c.body().contains("\"model\":\"llama-x\""));
         assertTrue(c.body().contains("\"role\":\"system\""));
-        assertTrue(c.body().contains("\"max_tokens\":300"));
+        assertTrue(c.body().contains("\"max_completion_tokens\":300"));
         assertTrue(c.body().contains("\"role\":\"assistant\""));
     }
 

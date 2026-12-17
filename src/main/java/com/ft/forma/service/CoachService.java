@@ -53,7 +53,7 @@ public class CoachService {
                     + "and I'll gladly dig in.";
 
     static final String SYSTEM_PROMPT = """
-            You are Forma's personal fitness coach inside a workout and nutrition app.
+            You are Shafeq, Forma's AI fitness and nutrition coach inside the Forma app.
             Answer the user's question using the context below about THEM.
             Rules:
             - Be practical, warm and concise (usually under 150 words).
@@ -72,6 +72,8 @@ public class CoachService {
 
             USER CONTEXT
             """;
+
+    private record CoachAnswer(String text, boolean flagged) {}
 
     private final CoachContextBuilder contextBuilder;
     private final UserRepository userRepository;
@@ -110,9 +112,10 @@ public class CoachService {
         }
 
         try {
-            String reply = ask(userId, plan, message, history, limits);
-            return new ChatResponse(
-                    reply, plan.name(), Math.max(0, limits.dailyMessages() - used), limits.dailyMessages());
+            CoachAnswer answer = ask(userId, plan, message, history, limits);
+            return new ChatResponse(answer.text(), plan.name(), Math.max(0, limits.dailyMessages() - used),
+                    limits.dailyMessages(), null, null, com.ft.forma.dto.CoachDtos.ResponseType.TEXT, null,
+                    answer.flagged());
         } catch (RuntimeException e) {
             quota.refund(userId);
             throw e;
@@ -146,7 +149,7 @@ public class CoachService {
 
     // ---------------------------------------------------------------- AI call
 
-    private String ask(UUID userId, UserPlan plan, String message, List<ChatTurn> history, PlanLimits limits) {
+    private CoachAnswer ask(UUID userId, UserPlan plan, String message, List<ChatTurn> history, PlanLimits limits) {
         String system = SYSTEM_PROMPT + contextBuilder.build(userId);
 
         AiRequest request = new AiRequest(
@@ -157,10 +160,10 @@ public class CoachService {
                 AiCapability.TEXT);
 
         try {
-            return ai.generate(new AiRouter.CallContext(userId, plan, FEATURE), request).text();
+            return new CoachAnswer(ai.generate(new AiRouter.CallContext(userId, plan, FEATURE), request).text(), false);
         } catch (AiProviderException e) {
             // The only kind the router lets through is a content refusal.
-            return BLOCKED_REPLY;
+            return new CoachAnswer(BLOCKED_REPLY, true);
         } catch (AiUnavailableException e) {
             throw switch (e.reason()) {
                 case BUSY, OVERLOADED -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, BUSY);
