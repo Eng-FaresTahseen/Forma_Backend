@@ -58,4 +58,26 @@ public class WorkoutAction {
     public Instant getCreatedAt() { return createdAt; }
     public Instant getExpiresAt() { return expiresAt; }
     public Instant getExecutedAt() { return executedAt; }
+
+    public void markApplied(Instant at) {
+        if (status != WorkoutActionStatus.PENDING) {
+            throw new IllegalStateException("Only a pending workout action can be applied.");
+        }
+        status = WorkoutActionStatus.APPLIED;
+        executedAt = at;
+    }
+
+    public void markRejected() {
+        if (status != WorkoutActionStatus.PENDING) {
+            throw new IllegalStateException("Only a pending workout action can be rejected.");
+        }
+        status = WorkoutActionStatus.REJECTED;
+    }
+
+    public void markExpired() {
+        if (status != WorkoutActionStatus.PENDING) {
+            throw new IllegalStateException("Only a pending workout action can expire.");
+        }
+        status = WorkoutActionStatus.EXPIRED;
+    }
 }

@@ -4,6 +4,7 @@ import com.ft.forma.dto.StructuredDtos.WorkoutDayData;
 import com.ft.forma.dto.StructuredDtos.WorkoutExerciseData;
 import com.ft.forma.dto.StructuredDtos.WorkoutPlanData;
 import com.ft.forma.entity.coach.action.WorkoutAction;
+import com.ft.forma.service.WorkoutPlanService;
 import com.ft.forma.repository.coach.action.WorkoutActionRepository;
 import com.ft.forma.repository.workout.WorkoutPlanRepository;
 import org.junit.jupiter.api.Test;
@@ -18,7 +19,8 @@ import static org.mockito.Mockito.*;
 class WorkoutActionServiceTest {
     private final WorkoutActionRepository repository = mock(WorkoutActionRepository.class);
     private final WorkoutPlanRepository workoutPlans = mock(WorkoutPlanRepository.class);
-    private final WorkoutActionService service = new WorkoutActionService(repository, workoutPlans, 24);
+    private final WorkoutPlanService workoutPlanService = mock(WorkoutPlanService.class);
+    private final WorkoutActionService service = new WorkoutActionService(repository, workoutPlans, workoutPlanService, 24);
 
     @Test
     void createsPendingActionForCompleteExecutableProposal() {

@@ -5,13 +5,19 @@ import com.ft.forma.dto.StructuredDtos.WorkoutActionData;
 import com.ft.forma.dto.StructuredDtos.WorkoutDayData;
 import com.ft.forma.dto.StructuredDtos.WorkoutExerciseData;
 import com.ft.forma.dto.StructuredDtos.WorkoutPlanData;
+import com.ft.forma.dto.WorkoutDtos.PlanDto;
+import com.ft.forma.dto.CoachActionDtos.WorkoutActionExecutionResponse;
 import com.ft.forma.entity.coach.action.WorkoutAction;
+import com.ft.forma.entity.coach.action.WorkoutActionStatus;
 import com.ft.forma.entity.coach.action.WorkoutActionType;
 import com.ft.forma.repository.coach.action.WorkoutActionRepository;
 import com.ft.forma.repository.workout.WorkoutPlanRepository;
+import com.ft.forma.service.WorkoutPlanService;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -19,17 +25,21 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
-/** Creates validated, user-owned proposals only. This service never modifies workout-plan tables. */
+/** Creates, reads, and executes user-owned Shafeq workout proposals. */
 @Service
 public class WorkoutActionService {
     private final WorkoutActionRepository repository;
     private final WorkoutPlanRepository workoutPlans;
+    private final WorkoutPlanService workoutPlanService;
     private final Duration pendingTtl;
 
-    public WorkoutActionService(WorkoutActionRepository repository, WorkoutPlanRepository workoutPlans,
+    public WorkoutActionService(WorkoutActionRepository repository,
+                                WorkoutPlanRepository workoutPlans,
+                                WorkoutPlanService workoutPlanService,
                                 @Value("${coach.actions.pending-ttl-hours:24}") long ttlHours) {
         this.repository = repository;
         this.workoutPlans = workoutPlans;
+        this.workoutPlanService = workoutPlanService;
         this.pendingTtl = Duration.ofHours(Math.max(1, Math.min(168, ttlHours)));
     }
 
@@ -46,10 +56,105 @@ public class WorkoutActionService {
         }
         WorkoutAction saved = repository.save(new WorkoutAction(authenticatedUserId,
                 WorkoutActionType.ADD_WORKOUT_TO_EXISTING_PLAN, payload, now, now.plus(pendingTtl)));
-        return new WorkoutActionData(saved.getId(), saved.getActionType().name(), saved.getStatus().name(),
-                saved.getCreatedAt(), saved.getExpiresAt(), proposal);
+        return toData(saved, proposal);
     }
 
+    /** Retrieves an action only for its owner. Reading also materializes expiration when due. */
+    @Transactional
+    public WorkoutActionData get(UUID authenticatedUserId, UUID actionId) {
+        WorkoutAction action = findOwned(authenticatedUserId, actionId, false);
+        expireIfDue(action);
+        return toData(action, readPayload(action));
+    }
+
+    /**
+     * Applies a proposal once. A pessimistic row lock serializes concurrent confirm/reject calls;
+     * action status and workout-plan changes share the same database transaction.
+     */
+    @Transactional
+    public WorkoutActionExecutionResponse confirm(UUID authenticatedUserId, UUID actionId) {
+        WorkoutAction action = findOwned(authenticatedUserId, actionId, true);
+
+        if (action.getStatus() == WorkoutActionStatus.APPLIED) {
+            // Idempotent retry: return current persisted state without applying the proposal again.
+            return new WorkoutActionExecutionResponse(toData(action, readPayload(action)),
+                    workoutPlanService.getPlan(authenticatedUserId));
+        }
+        if (action.getStatus() == WorkoutActionStatus.REJECTED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This workout proposal was rejected and can no longer be applied.");
+        }
+        if (action.getStatus() == WorkoutActionStatus.EXPIRED || expireIfDue(action)) {
+            return new WorkoutActionExecutionResponse(toData(action, readPayload(action)), null);
+        }
+        if (action.getActionType() != WorkoutActionType.ADD_WORKOUT_TO_EXISTING_PLAN) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This action type is not supported.");
+        }
+
+        WorkoutPlanData proposal = readPayload(action);
+        if (!isExecutionReady(proposal)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This workout proposal is no longer valid. Ask Shafeq to generate a new one.");
+        }
+
+        // The service appends to the existing plan; it never replaces existing workouts.
+        PlanDto updatedPlan = workoutPlanService.appendAiProposal(authenticatedUserId, proposal);
+        action.markApplied(Instant.now());
+        return new WorkoutActionExecutionResponse(toData(action, proposal), updatedPlan);
+    }
+
+    /** Reject is also idempotent. A rejected/applied action can never be transitioned again. */
+    @Transactional
+    public WorkoutActionData reject(UUID authenticatedUserId, UUID actionId) {
+        WorkoutAction action = findOwned(authenticatedUserId, actionId, true);
+        if (action.getStatus() == WorkoutActionStatus.REJECTED) {
+            return toData(action, readPayload(action));
+        }
+        if (action.getStatus() == WorkoutActionStatus.APPLIED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This workout proposal has already been applied.");
+        }
+        if (action.getStatus() == WorkoutActionStatus.EXPIRED || expireIfDue(action)) {
+            return toData(action, readPayload(action));
+        }
+        action.markRejected();
+        return toData(action, readPayload(action));
+    }
+
+    private WorkoutAction findOwned(UUID userId, UUID actionId, boolean lock) {
+        return (lock
+                ? repository.findByIdAndUserIdForUpdate(actionId, userId)
+                : repository.findByIdAndUserId(actionId, userId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Workout action not found."));
+    }
+
+    /** @return true when this call changed PENDING to EXPIRED. */
+    private boolean expireIfDue(WorkoutAction action) {
+        if (action.getStatus() == WorkoutActionStatus.PENDING
+                && !Instant.now().isBefore(action.getExpiresAt())) {
+            action.markExpired();
+            return true;
+        }
+        return false;
+    }
+
+    private static WorkoutPlanData readPayload(WorkoutAction action) {
+        try {
+            return JsonSupport.MAPPER.readValue(action.getPayloadJson(), WorkoutPlanData.class);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "The stored workout proposal could not be read. Ask Shafeq to generate a new one.");
+        }
+    }
+
+    private static WorkoutActionData toData(WorkoutAction action, WorkoutPlanData payload) {
+        return new WorkoutActionData(action.getId(), action.getActionType().name(),
+                action.getStatus().name(), action.getCreatedAt(), action.getExpiresAt(), payload);
+    }
+
+    /** Revalidate persisted proposal JSON at execution time; the database is not a trust boundary. */
     private static boolean isExecutionReady(WorkoutPlanData plan) {
         if (plan == null || plan.days() == null || plan.days().isEmpty()) return false;
         Set<Integer> days = new HashSet<>();
@@ -58,9 +163,11 @@ public class WorkoutActionService {
                     || !days.add(day.dayNumber()) || day.exercises() == null || day.exercises().isEmpty()) return false;
             for (WorkoutExerciseData exercise : day.exercises()) {
                 if (exercise == null || exercise.name() == null || exercise.name().isBlank()
-                        || exercise.sets() == null || exercise.targetReps() == null
-                        || exercise.sets() < 1 || exercise.sets() > 10
+                        || exercise.name().length() > 100 || exercise.sets() == null
+                        || exercise.targetReps() == null || exercise.sets() < 1 || exercise.sets() > 10
                         || exercise.targetReps() < 1 || exercise.targetReps() > 100) return false;
+                if (exercise.restSeconds() != null
+                        && (exercise.restSeconds() < 0 || exercise.restSeconds() > 3600)) return false;
                 if (exercise.reps() != null && !exercise.reps().isBlank()
                         && !targetFitsRange(exercise.reps(), exercise.targetReps())) return false;
             }

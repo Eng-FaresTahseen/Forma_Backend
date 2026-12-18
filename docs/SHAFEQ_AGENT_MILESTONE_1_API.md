@@ -102,3 +102,65 @@ The authenticated JWT subject is the only source of `user_id`. The model cannot 
 ## Milestone 2 requirements
 
 Milestone 2 must expose authenticated action confirmation/rejection operations, verify ownership and expiration, revalidate the stored payload, and execute additions through the existing workout business rules in one transaction. It must use the stored proposal, not trust a replacement payload supplied by Flutter.
+
+## Milestone 2 — Action retrieval and execution
+
+All action endpoints require the normal Forma access token. The user identity is taken exclusively from the JWT subject. No request body is accepted for confirmation, so Flutter cannot replace or alter the stored proposal.
+
+### Retrieve an action
+
+`GET /api/coach/actions/{actionId}`
+
+Returns the action metadata and its original validated proposal. The action must belong to the authenticated user; an unknown or foreign action returns `404`. If a pending action has reached `expiresAt`, the backend changes its status to `EXPIRED` and returns that status.
+
+### Confirm an action
+
+`POST /api/coach/actions/{actionId}/confirm`
+
+No request body.
+
+Success (`200`):
+
+```json
+{
+  "action": {
+    "id": "<uuid>",
+    "type": "ADD_WORKOUT_TO_EXISTING_PLAN",
+    "status": "APPLIED",
+    "createdAt": "<ISO-8601 instant>",
+    "expiresAt": "<ISO-8601 instant>",
+    "payload": { "title": "Push Day", "goal": "Strength", "days": [], "notes": [] }
+  },
+  "workoutPlan": {
+    "name": "My Existing Plan",
+    "days": []
+  }
+}
+```
+
+An expired action returns `410 Gone` with the same response envelope, `action.status = EXPIRED`, and `workoutPlan = null`. A rejected action returns `409 Conflict`. Unknown/foreign actions return `404`.
+
+Confirmation is idempotent. The backend locks the action row while confirming/rejecting. The first successful confirmation appends the stored proposal to the user's existing plan and sets `APPLIED` in the same transaction. Repeated confirmation returns the current workout plan without appending the proposal again. The request cannot supply a replacement payload.
+
+### Reject an action
+
+`POST /api/coach/actions/{actionId}/reject`
+
+No request body. A pending action becomes `REJECTED` and the response is its `WorkoutActionData`. Repeating rejection is idempotent. An expired action returns `410 Gone` with status `EXPIRED`. An already-applied action returns `409 Conflict`.
+
+### Append semantics and existing workout model limitations
+
+- Proposed exercises are appended to their corresponding backend-numbered weekdays. Existing plan name, description, days, exercises, and sets are preserved.
+- If the target weekday does not exist, it is created. Day names are recalculated using the existing `DayNamer` rules.
+- The existing workout domain stores integer reps and weight per set, but does not currently store rest periods. On apply, `targetReps` is repeated for the proposed number of sets and weight is initialized to `0.00 kg` because the AI has no verified user lifting weight. `restSeconds`, proposal notes, and focus text remain in the action proposal but are not persisted to the existing workout-plan tables.
+- The existing workout-plan entity does not have a per-plan title update path in this operation, so the current plan name/description are not overwritten by the AI proposal.
+
+## Milestone 2 lifecycle
+
+```text
+PENDING --confirm--> APPLIED
+PENDING --reject--> REJECTED
+PENDING --expiresAt reached--> EXPIRED
+```
+
+`APPLIED`, `REJECTED`, and `EXPIRED` are terminal states. Only a `PENDING` action can transition. A pessimistic database row lock serializes concurrent confirm/reject calls, while the action transition and workout-plan additions share one transaction.

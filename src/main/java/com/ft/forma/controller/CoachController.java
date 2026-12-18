@@ -2,6 +2,8 @@ package com.ft.forma.controller;
 
 import com.ft.forma.dto.CoachConversationDtos.*;
 import com.ft.forma.dto.CoachDtos.*;
+import com.ft.forma.dto.CoachActionDtos.WorkoutActionExecutionResponse;
+import com.ft.forma.dto.StructuredDtos.WorkoutActionData;
 import com.ft.forma.security.CurrentUser;
 import com.ft.forma.service.CoachConversationService;
 import com.ft.forma.dto.FoodAnalysisDtos.FoodAnalysisResponse;
@@ -12,11 +14,13 @@ import com.ft.forma.service.CoachQuotaService;
 import com.ft.forma.service.CoachService;
 import com.ft.forma.service.CoachStatusService;
 import com.ft.forma.service.FoodAnalysisService;
+import com.ft.forma.service.coach.action.WorkoutActionService;
 
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
@@ -41,12 +45,15 @@ public class CoachController {
     private final CoachQuotaService quota;
     private final AiQuotaUsageService quotaUsage;
     private final CoachStatusService statusService;
+    private final WorkoutActionService workoutActions;
 
     public CoachController(CoachService coachService, CoachConversationService conversations,
                            FoodAnalysisService foodAnalysis, AiTokenUsageService tokenUsage,
                            CoachQuotaService quota, AiQuotaUsageService quotaUsage,
-                           CoachStatusService statusService) {
+                           CoachStatusService statusService,
+                           WorkoutActionService workoutActions) {
         this.statusService = statusService;
+        this.workoutActions = workoutActions;
         this.quotaUsage = quotaUsage;
         this.tokenUsage = tokenUsage;
         this.quota = quota;
@@ -69,6 +76,34 @@ public class CoachController {
         }
         return conversations.chat(userId, request.conversationId(), request.message(), request.history(),
                 request.responseType(), request.clientMessageId());
+    }
+
+    // ---------------------------------------------------------------- Shafeq structured actions
+
+    /** Retrieves an action only when it belongs to the authenticated user. */
+    @GetMapping("/actions/{id}")
+    public WorkoutActionData getWorkoutAction(@PathVariable UUID id) {
+        return workoutActions.get(CurrentUser.id(), id);
+    }
+
+    /** Applies the stored proposal. The request intentionally accepts no replacement payload. */
+    @PostMapping("/actions/{id}/confirm")
+    public ResponseEntity<WorkoutActionExecutionResponse> confirmWorkoutAction(@PathVariable UUID id) {
+        WorkoutActionExecutionResponse result = workoutActions.confirm(CurrentUser.id(), id);
+        if ("EXPIRED".equals(result.action().status())) {
+            return ResponseEntity.status(HttpStatus.GONE).body(result);
+        }
+        return ResponseEntity.ok(result);
+    }
+
+    /** Rejects a pending proposal without changing the workout plan. */
+    @PostMapping("/actions/{id}/reject")
+    public ResponseEntity<WorkoutActionData> rejectWorkoutAction(@PathVariable UUID id) {
+        WorkoutActionData result = workoutActions.reject(CurrentUser.id(), id);
+        if ("EXPIRED".equals(result.status())) {
+            return ResponseEntity.status(HttpStatus.GONE).body(result);
+        }
+        return ResponseEntity.ok(result);
     }
 
     @GetMapping("/status")

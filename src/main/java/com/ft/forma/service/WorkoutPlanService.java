@@ -1,6 +1,9 @@
 package com.ft.forma.service;
 
 import com.ft.forma.dto.WorkoutDtos.*;
+import com.ft.forma.dto.StructuredDtos.WorkoutPlanData;
+import com.ft.forma.dto.StructuredDtos.WorkoutDayData;
+import com.ft.forma.dto.StructuredDtos.WorkoutExerciseData;
 import com.ft.forma.entity.identity.Profile;
 import com.ft.forma.entity.identity.User;
 import com.ft.forma.entity.identity.enums.EquipmentEnum;
@@ -227,6 +230,44 @@ public class WorkoutPlanService {
             renumber(ordered);
             return null;
         });
+    }
+
+    /**
+     * Appends a validated Shafeq proposal to the caller's existing plan.
+     * Existing days and exercises are preserved; proposed exercises are appended to their
+     * corresponding backend-numbered weekdays. The caller (WorkoutActionService) owns the
+     * surrounding transaction so action-state changes and workout writes commit atomically.
+     */
+    @Transactional
+    public PlanDto appendAiProposal(UUID userId, WorkoutPlanData proposal) {
+        WorkoutPlan plan = planOf(userId);
+
+        for (WorkoutDayData proposedDay : proposal.days()) {
+            // The action service revalidates persisted JSON immediately before calling this method.
+            int dayNumber = proposedDay.dayNumber();
+            WorkoutDay day = dayOrCreate(plan, dayNumber);
+            List<WorkoutExercise> existing =
+                    exerciseRepository.findAllByWorkoutDay_IdOrderByExerciseOrderAsc(day.getId());
+            int order = existing.isEmpty()
+                    ? 1
+                    : existing.get(existing.size() - 1).getExerciseOrder() + 1;
+
+            for (WorkoutExerciseData proposedExercise : proposedDay.exercises()) {
+                WorkoutExercise exercise = new WorkoutExercise(
+                        day, canonicalName(proposedExercise.name()), order++);
+                int setNumber = 1;
+                for (int i = 0; i < proposedExercise.sets(); i++) {
+                    // The workout domain stores reps and weight per set. The AI only supplies
+                    // a target rep count, so repeat that target and use 0 kg (unknown weight).
+                    exercise.addSet(new WorkoutSet(
+                            setNumber++, proposedExercise.targetReps(), BigDecimal.ZERO.setScale(2)));
+                }
+                exerciseRepository.save(exercise);
+            }
+            renameDay(day);
+        }
+
+        return toDto(plan);
     }
 
     // ---- alternatives ------------------------------------------------------
