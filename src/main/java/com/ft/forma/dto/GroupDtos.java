@@ -33,6 +33,14 @@ public final class GroupDtos {
 
     public record ChallengeDto(String title, int done, int goal) {}
 
+    /** GET /api/groups/{id}/search-user?publicId=... */
+    public record UserSearchDto(
+            String userId,
+            String publicId,
+            String name,
+            @JsonProperty("isMember") boolean isMember
+    ) {}
+
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record LeaderboardDto(List<EntryDto> entries, ChallengeDto challenge) {}
 }

@@ -45,6 +45,11 @@ public class GroupController {
         return ResponseEntity.noContent().build();
     }
 
+    @GetMapping("/{id}/search-user")
+    public UserSearchDto searchUser(@PathVariable UUID id, @RequestParam String publicId) {
+        return groupService.searchUser(CurrentUser.id(), id, publicId);
+    }
+
     @GetMapping("/{id}/leaderboard")
     public LeaderboardDto leaderboard(
             @PathVariable UUID id,

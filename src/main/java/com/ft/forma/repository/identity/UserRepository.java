@@ -20,6 +20,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByGoogleSubject(String googleSubject);
     Optional<User> findByEmail(String email);
     Optional<User> findByEmailIgnoreCase(String email);
+    Optional<User> findByPublicId(String publicId);
 
     /** The stored role of one user without loading the entity (empty = no such user). */
     @Query(value = "SELECT COALESCE(role, 'USER') FROM users WHERE id = :id", nativeQuery = true)

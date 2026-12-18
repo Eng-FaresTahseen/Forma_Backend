@@ -143,6 +143,21 @@ public class GroupService {
         return new LeaderboardDto(entries, challenge);
     }
 
+    /** Looks a person up by their public ID (shown on their profile) and says if they're already in this crew. */
+    @Transactional(readOnly = true)
+    public UserSearchDto searchUser(UUID requesterId, UUID groupId, String publicId) {
+        // Not a member: 404, same as leaderboard() — nobody can probe which crews exist.
+        memberRepository.findByGroup_IdAndUser_Id(groupId, requesterId)
+                .orElseThrow(() -> notFound("Crew not found."));
+
+        User found = userRepository.findByPublicId(publicId.trim())
+                .orElseThrow(() -> notFound("No user found with that ID."));
+
+        boolean isMember = memberRepository.findByGroup_IdAndUser_Id(groupId, found.getId()).isPresent();
+
+        return new UserSearchDto(found.getId().toString(), found.getPublicId(), found.getName(), isMember);
+    }
+
     // ---- helpers -----------------------------------------------------------
 
     private CrewDto toDto(CrewGroup g, UUID viewer) {
