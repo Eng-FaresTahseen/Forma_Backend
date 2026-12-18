@@ -17,6 +17,7 @@ Errors use the project shape `{"message": "...", "errors": {...}}` (4xx/5xx), ne
 | `GITHUB_RELEASE_OWNER` | owner of the public repository (letters, digits, `-`, `_`) |
 | `GITHUB_RELEASE_REPO` | repository name |
 | `GITHUB_RELEASE_ASSET_NAME` | exact asset file name, must end in `.apk` (expected: `forma-android.apk`) |
+| `CORS_ALLOWED_ORIGINS` | comma-separated exact browser origins allowed to call the API; production must include the website origin (default: `http://localhost:4200`) |
 
 Read from the environment into `github.release.owner|repo|asset-name`; `.env.example` holds placeholders only. Nothing is
 called at startup. Empty or malformed values mean "not configured": sync and download answer **503**; update-check keeps
