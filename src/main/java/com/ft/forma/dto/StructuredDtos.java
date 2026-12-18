@@ -1,6 +1,8 @@
 package com.ft.forma.dto;
 
 import java.util.List;
+import java.time.Instant;
+import java.util.UUID;
 
 /**
  * Provider-neutral structured answers. A null value means "unknown / not given": the server never
@@ -14,7 +16,19 @@ public final class StructuredDtos {
     public record ChatContentBlock(String type, String text, CoachData data) {}
 
     /** Persistable payload for an AUTO chat response containing one or more components. */
-    public record AutoChatData(List<ChatContentBlock> blocks) implements CoachData {}
+    public record AutoChatData(List<ChatContentBlock> blocks, WorkoutActionData action) implements CoachData {
+        public AutoChatData(List<ChatContentBlock> blocks) { this(blocks, null); }
+    }
+
+    /** Server-created pending action. Never accepted from raw model output. */
+    public record WorkoutActionData(
+            UUID id,
+            String type,
+            String status,
+            Instant createdAt,
+            Instant expiresAt,
+            WorkoutPlanData payload
+    ) {}
 
     // ---------------------------------------------------------------- WORKOUT_PLAN
 
@@ -29,8 +43,13 @@ public final class StructuredDtos {
     public record WorkoutDayData(
             String name,
             String focus,
-            List<WorkoutExerciseData> exercises
-    ) {}
+            List<WorkoutExerciseData> exercises,
+            Integer dayNumber
+    ) {
+        public WorkoutDayData(String name, String focus, List<WorkoutExerciseData> exercises) {
+            this(name, focus, exercises, null);
+        }
+    }
 
     /** reps is text because it can be a range ("8-12"). restSeconds is in seconds. */
     public record WorkoutExerciseData(
@@ -38,8 +57,13 @@ public final class StructuredDtos {
             Integer sets,
             String reps,
             Integer restSeconds,
-            String notes
-    ) {}
+            String notes,
+            Integer targetReps
+    ) {
+        public WorkoutExerciseData(String name, Integer sets, String reps, Integer restSeconds, String notes) {
+            this(name, sets, reps, restSeconds, notes, null);
+        }
+    }
 
     // ---------------------------------------------------------------- NUTRITION_PLAN
 

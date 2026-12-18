@@ -13,7 +13,7 @@ final class CoachPrompts {
             components, in the order they should appear. Return ONLY one valid JSON object in this exact envelope:
             {"blocks":[
               {"type":"MESSAGE","text":"..."},
-              {"type":"WORKOUT_PLAN","data":{"title":"...","goal":null,"days":[{"name":"...","focus":null,"exercises":[{"name":"...","sets":3,"reps":"8-12","restSeconds":90,"notes":null}]}],"notes":[]}},
+              {"type":"WORKOUT_PLAN","data":{"title":"...","goal":null,"days":[{"name":"...","dayNumber":2,"focus":null,"exercises":[{"name":"...","sets":3,"reps":"8-12","targetReps":8,"restSeconds":90,"notes":null}]}],"notes":[]}},
               {"type":"NUTRITION_PLAN","data":{"title":"...","caloriesKcal":2000,"proteinGrams":140,"carbsGrams":200,"fatGrams":65,"meals":[{"name":"Breakfast","caloriesKcal":450,"notes":null,"items":[{"food":"Eggs","quantity":2,"unit":"piece","caloriesKcal":140}]}],"notes":[]}}
             ]}
             Component rules:
@@ -31,7 +31,7 @@ final class CoachPrompts {
               Keep the conversational MESSAGE in Arabic; do not translate the user's conversation into English.
             - ALL workout and nutrition widget data MUST be in English (titles, goals, day names, focus, exercise names, notes,
               meal names, food names, and units), even when the user writes Arabic. Numbers must be numeric JSON values.
-            - Workout plan shape: 1-7 days, 1-12 exercises per day. sets 1-10, reps short text, restSeconds 0-600.
+            - Workout plan shape: 1-7 days, 1-12 exercises per day. For a workout plan intended to be applied to the user's weekly plan, include dayNumber (0=Saturday, 1=Sunday, 2=Monday, 3=Tuesday, 4=Wednesday, 5=Thursday, 6=Friday) and targetReps (integer 1-100) for every exercise. Keep reps as a readable range such as "8-12" and set targetReps to a value inside that range. Never guess a day if the user's schedule/context does not support one; ask a clarifying question instead. sets 1-10, restSeconds 0-600.
             - Nutrition plan shape: 1-8 meals, 1-12 foods per meal; every quantity has a unit. If calories and all macros are
               provided, calories must approximately agree with protein/carbs at 4 kcal/g and fat at 9 kcal/g.
             - Only generate widget types whose CURRENT PLAN WIDGET PERMISSIONS say YES. If a type is NO, do not output it;
@@ -60,9 +60,10 @@ final class CoachPrompts {
             JSON shape for the workout plan:
             {"title": string,
              "goal": string or null,
-             "days": [ {"name": string, "focus": string or null,
+             "days": [ {"name": string, "dayNumber": integer 0-6 or null, "focus": string or null,
                         "exercises": [ {"name": string, "sets": integer 1-10 or null,
                                         "reps": string such as "8-12" or null,
+                                        "targetReps": integer 1-100 or null,
                                         "restSeconds": integer 0-600 or null,
                                         "notes": string or null} ] } ],
              "notes": [string]}

@@ -62,7 +62,15 @@ public final class StructuredOutputParser {
         if (json == null || json.isBlank() || type == null) return null;
         try {
             if (ResponseType.AUTO.name().equals(type)) {
-                return parse(ResponseType.AUTO, json).data();
+                Parsed parsed = parse(ResponseType.AUTO, json);
+                if (!parsed.ok() || !(parsed.data() instanceof AutoChatData auto)) return null;
+                JsonNode root = JsonSupport.MAPPER.readTree(json);
+                JsonNode actionNode = root.path("action");
+                if (actionNode.isObject()) {
+                    WorkoutActionData action = JsonSupport.MAPPER.treeToValue(actionNode, WorkoutActionData.class);
+                    return new AutoChatData(auto.blocks(), action);
+                }
+                return auto;
             }
             if (ResponseType.WORKOUT_PLAN.name().equals(type)) {
                 return JsonSupport.MAPPER.readValue(json, WorkoutPlanData.class);
@@ -197,6 +205,7 @@ public final class StructuredOutputParser {
                 }
                 String name = text(d, "name", 80, true, p, errors);
                 String focus = text(d, "focus", 100, false, p, errors);
+                Integer dayNumber = integer(d, "dayNumber", 0, 6, p, errors);
                 List<WorkoutExerciseData> exercises = new ArrayList<>();
                 JsonNode exNode = d.path("exercises");
                 if (!exNode.isArray() || exNode.size() < 1 || exNode.size() > 12) {
@@ -215,11 +224,12 @@ public final class StructuredOutputParser {
                         String reps = reps(e, ep, errors);
                         Integer rest = integer(e, "restSeconds", 0, 600, ep, errors);
                         String exNotes = text(e, "notes", 200, false, ep, errors);
-                        exercises.add(new WorkoutExerciseData(exName, sets, reps, rest, exNotes));
+                        Integer targetReps = integer(e, "targetReps", 1, 100, ep, errors);
+                        exercises.add(new WorkoutExerciseData(exName, sets, reps, rest, exNotes, targetReps));
                         j++;
                     }
                 }
-                days.add(new WorkoutDayData(name, focus, exercises));
+                days.add(new WorkoutDayData(name, focus, exercises, dayNumber));
                 i++;
             }
         }

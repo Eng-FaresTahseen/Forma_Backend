@@ -15,6 +15,9 @@ import com.ft.forma.dto.CoachConversationDtos.MessagePageDto;
 import com.ft.forma.dto.CoachData;
 import com.ft.forma.dto.StructuredDtos.AutoChatData;
 import com.ft.forma.dto.StructuredDtos.ChatContentBlock;
+import com.ft.forma.dto.StructuredDtos.WorkoutPlanData;
+import com.ft.forma.dto.StructuredDtos.WorkoutActionData;
+import com.ft.forma.service.coach.action.WorkoutActionService;
 import com.ft.forma.dto.CoachDtos.ChatResponse;
 import com.ft.forma.dto.CoachDtos.ChatTurn;
 import com.ft.forma.dto.CoachDtos.ResponseType;
@@ -100,6 +103,7 @@ public class CoachConversationService {
     private final CoachQuotaService quota;
     private final CoachPlans plans;
     private final PlanEntitlementService planEntitlements;
+    private final WorkoutActionService workoutActions;
     private final AiGateway ai; // the scheduled gateway (2C-1): every AI call waits for its turn here
     private final int summaryTriggerChars;
     private final int summaryMaxOutputTokens;
@@ -113,6 +117,7 @@ public class CoachConversationService {
             CoachQuotaService quota,
             CoachPlans plans,
             PlanEntitlementService planEntitlements,
+            WorkoutActionService workoutActions,
             AiGateway ai,
             @Value("${coach.context.summary-trigger-chars:4000}") int summaryTriggerChars,
             @Value("${coach.context.summary-max-output-tokens:400}") int summaryMaxOutputTokens,
@@ -125,6 +130,7 @@ public class CoachConversationService {
         this.quota = quota;
         this.plans = plans;
         this.planEntitlements = planEntitlements;
+        this.workoutActions = workoutActions;
         this.ai = ai;
         this.summaryTriggerChars = Math.max(500, summaryTriggerChars);
         this.summaryMaxOutputTokens = Math.max(100, summaryMaxOutputTokens);
@@ -364,7 +370,22 @@ public class CoachConversationService {
                 if (!hasMessage && safeBlocks.stream().anyMatch(b -> !"MESSAGE".equals(b.type()))) {
                     safeBlocks.add(0, new ChatContentBlock("MESSAGE", introFor(convo), null));
                 }
-                AutoChatData safe = new AutoChatData(List.copyOf(safeBlocks));
+                WorkoutActionData pendingAction = null;
+                if (canGenerateWorkoutWidget(plan)) {
+                    for (ChatContentBlock block : safeBlocks) {
+                        if ("WORKOUT_PLAN".equals(block.type()) && block.data() instanceof WorkoutPlanData workout) {
+                            try {
+                                pendingAction = workoutActions.createPending(userId, workout);
+                            } catch (RuntimeException actionError) {
+                                // A proposal is optional: do not turn an otherwise valid chat answer into a failure.
+                                log.warn("Could not persist Shafeq workout proposal: {}",
+                                        actionError.getClass().getSimpleName());
+                            }
+                            break;
+                        }
+                    }
+                }
+                AutoChatData safe = new AutoChatData(List.copyOf(safeBlocks), pendingAction);
                 String fallback = StructuredTextRenderer.render(safe);
                 return new Reply(ResponseType.AUTO, fallback, safe, false, safe.blocks());
             }

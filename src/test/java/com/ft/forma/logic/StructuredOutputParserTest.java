@@ -4,6 +4,9 @@ import com.ft.forma.dto.CoachDtos.ResponseType;
 import com.ft.forma.dto.StructuredDtos.AutoChatData;
 import com.ft.forma.dto.StructuredDtos.NutritionPlanData;
 import com.ft.forma.dto.StructuredDtos.WorkoutPlanData;
+import com.ft.forma.dto.StructuredDtos.WorkoutActionData;
+import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -106,6 +109,41 @@ class StructuredOutputParserTest {
         assertTrue(fallback.contains("جهزت لك خطتك"));
         assertTrue(fallback.contains("Strength Plan"));
         assertTrue(fallback.contains("Daily Nutrition"));
+    }
+
+    @Test
+    void autoWorkoutParsesBackendWeekdayAndExecutionRepFields() {
+        String response = """
+                {"blocks":[{"type":"WORKOUT_PLAN","data":{"title":"Push Day","goal":null,
+                  "days":[{"name":"Monday - Push","dayNumber":2,"focus":"Chest",
+                    "exercises":[{"name":"Bench Press","sets":3,"reps":"8-12","targetReps":8,"restSeconds":90,"notes":null}]}],"notes":[]}}]}
+                """;
+        var parsed = StructuredOutputParser.parse(ResponseType.AUTO, response);
+        assertTrue(parsed.ok(), parsed.errors().toString());
+        AutoChatData data = (AutoChatData) parsed.data();
+        WorkoutPlanData plan = (WorkoutPlanData) data.blocks().get(0).data();
+        assertEquals(2, plan.days().get(0).dayNumber());
+        assertEquals(8, plan.days().get(0).exercises().get(0).targetReps());
+    }
+
+    @Test
+    void persistedAutoResponseRestoresServerCreatedActionMetadata() {
+        UUID id = UUID.randomUUID();
+        Instant created = Instant.parse("2026-12-18T10:00:00Z");
+        Instant expires = created.plusSeconds(3600);
+        String stored = """
+                {"blocks":[{"type":"MESSAGE","text":"Ready"}],
+                 "action":{"id":"%s","type":"ADD_WORKOUT_TO_EXISTING_PLAN","status":"PENDING",
+                           "createdAt":"%s","expiresAt":"%s","payload":null}}
+                """.formatted(id, created, expires);
+
+        AutoChatData restored = (AutoChatData) StructuredOutputParser.fromJson("AUTO", stored);
+
+        assertNotNull(restored);
+        assertNotNull(restored.action());
+        assertEquals(id, restored.action().id());
+        assertEquals("PENDING", restored.action().status());
+        assertEquals(expires, restored.action().expiresAt());
     }
 
     @Test
