@@ -4,7 +4,7 @@ Android APKs are hosted as assets of a **GitHub Release** in a **public** reposi
 an ADMIN syncs the latest release into the database, the app asks Spring whether it is behind, and the app downloads
 through a Spring redirect to the verified GitHub asset URL. Spring never proxies APK bytes and never uses a GitHub token.
 
-Status: **implemented by static review only. Build, tests, SQL execution, GitHub API calls and runtime: NOT RUN - explicitly skipped at the user's request.**
+Status: **public website reads, exact-origin CORS, and admin-only sync are implemented. Targeted backend tests passed for route access and origin allowlisting. The full test suite, SQL execution, GitHub API calls, and deployed runtime have not been verified.**
 
 iOS is out of scope: iOS builds are distributed through the App Store / TestFlight. `platform=IOS` is answered with 400.
 
