@@ -14,6 +14,7 @@ import com.ft.forma.dto.CoachConversationDtos.MessageDto;
 import com.ft.forma.dto.CoachConversationDtos.MessagePageDto;
 import com.ft.forma.dto.CoachData;
 import com.ft.forma.dto.StructuredDtos.AutoChatData;
+import com.ft.forma.dto.StructuredDtos.ActionableWorkoutPlanData;
 import com.ft.forma.dto.StructuredDtos.ChatContentBlock;
 import com.ft.forma.dto.StructuredDtos.WorkoutPlanData;
 import com.ft.forma.dto.StructuredDtos.WorkoutActionData;
@@ -332,7 +333,23 @@ public class CoachConversationService {
 
             StructuredOutputParser.Parsed parsed = StructuredOutputParser.parse(type, raw);
             if (parsed.ok()) {
-                return new Reply(type, StructuredTextRenderer.render(parsed.data()), parsed.data(), false);
+                CoachData responseData = parsed.data();
+                if (type == ResponseType.WORKOUT_PLAN
+                        && responseData instanceof WorkoutPlanData workout
+                        && canGenerateWorkoutWidget(plan)) {
+                    try {
+                        WorkoutActionData pendingAction = workoutActions.createPending(userId, workout);
+                        if (pendingAction != null) {
+                            responseData = new ActionableWorkoutPlanData(workout, pendingAction);
+                        }
+                    } catch (RuntimeException actionError) {
+                        // Action proposals are optional. Preserve the valid display-only plan if
+                        // persistence or action validation fails.
+                        log.warn("Could not persist Shafeq workout proposal: {}",
+                                actionError.getClass().getSimpleName());
+                    }
+                }
+                return new Reply(type, StructuredTextRenderer.render(parsed.data()), responseData, false);
             }
             // The log names only the problems (field paths), never the model text or the user's data.
             log.warn("Invalid {} answer on attempt {}: {}", type, attempt + 1, parsed.errors());

@@ -14,6 +14,7 @@ public final class StructuredTextRenderer {
 
     public static String render(CoachData data) {
         if (data instanceof WorkoutPlanData w) return workout(w);
+        if (data instanceof ActionableWorkoutPlanData w) return workout(w.planData());
         if (data instanceof NutritionPlanData n) return nutrition(n);
         if (data instanceof FoodAnalysisData f) return food(f);
         if (data instanceof AutoChatData a) {

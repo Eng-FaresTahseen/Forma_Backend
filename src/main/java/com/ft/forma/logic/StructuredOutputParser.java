@@ -73,7 +73,16 @@ public final class StructuredOutputParser {
                 return auto;
             }
             if (ResponseType.WORKOUT_PLAN.name().equals(type)) {
-                return JsonSupport.MAPPER.readValue(json, WorkoutPlanData.class);
+                JsonNode root = JsonSupport.MAPPER.readTree(json);
+                JsonNode planNode = root.deepCopy();
+                if (planNode.isObject()) ((com.fasterxml.jackson.databind.node.ObjectNode) planNode).remove("action");
+                WorkoutPlanData plan = JsonSupport.MAPPER.treeToValue(planNode, WorkoutPlanData.class);
+                JsonNode actionNode = root.path("action");
+                if (actionNode.isObject()) {
+                    WorkoutActionData action = JsonSupport.MAPPER.treeToValue(actionNode, WorkoutActionData.class);
+                    return new ActionableWorkoutPlanData(plan, action);
+                }
+                return plan;
             }
             if (ResponseType.NUTRITION_PLAN.name().equals(type)) {
                 return JsonSupport.MAPPER.readValue(json, NutritionPlanData.class);

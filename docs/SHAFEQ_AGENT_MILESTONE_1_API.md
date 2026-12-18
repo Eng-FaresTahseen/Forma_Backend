@@ -164,3 +164,57 @@ PENDING --expiresAt reached--> EXPIRED
 ```
 
 `APPLIED`, `REJECTED`, and `EXPIRED` are terminal states. Only a `PENDING` action can transition. A pessimistic database row lock serializes concurrent confirm/reject calls, while the action transition and workout-plan additions share one transaction.
+
+
+## Explicit workout-plan shortcut action metadata (implemented)
+
+The explicit `responseType = WORKOUT_PLAN` route keeps its existing dedicated `COACH_WORKOUT_PLAN` quota/entitlement path. When the generated proposal is execution-ready, the user has an existing workout plan, and the proposal uses supported exercises compatible with the user's current equipment, the response `data` keeps the normal workout-plan fields at its root and adds `data.action`:
+
+```json
+{
+  "type": "WORKOUT_PLAN",
+  "data": {
+    "title": "Push Day",
+    "goal": "Strength",
+    "days": [],
+    "notes": [],
+    "action": {
+      "id": "<uuid>",
+      "type": "ADD_WORKOUT_TO_EXISTING_PLAN",
+      "status": "PENDING",
+      "createdAt": "<ISO-8601 instant>",
+      "expiresAt": "<ISO-8601 instant>",
+      "payload": { "title": "Push Day", "goal": "Strength", "days": [], "notes": [] }
+    }
+  },
+  "blocks": []
+}
+```
+
+`action` is server-generated. The model parser cannot supply or override it. If the plan is display-only or action persistence/validation cannot complete, `data` remains the normal workout-plan payload without an action. The existing Flutter `CoachRepository` already reads `data.action` for single structured responses, so no separate Flutter contract is introduced.
+
+## Confirmation-time security checks
+
+Immediately before applying a pending action, the backend locks and reloads the user row, resolves the user's effective current plan, and verifies that the current `COACH_WORKOUT_PLAN` entitlement allows access. This check is intentionally skipped for an already-applied idempotent retry because no second write occurs. The proposal is also revalidated against the current profile equipment and the backend's supported `ExerciseCatalog`; unsupported or equipment-incompatible exercises are not persisted as actionable proposals and are rejected at confirmation if the profile changed after proposal creation.
+
+
+## Client integration contract
+
+- For `type = AUTO`, the action is returned at `data.action`; the corresponding workout widget remains in the ordered top-level `blocks` list. Flutter attaches that envelope-level action to the first `WORKOUT_PLAN` block.
+- For `type = WORKOUT_PLAN`, the normal workout fields remain at the root of `data`, and the optional server-generated action is nested at `data.action`.
+- Flutter sends only the action UUID to confirm/reject. It must never send an alternate workout payload or user ID.
+- The action card is actionable only for the four known statuses: `PENDING`, `APPLIED`, `REJECTED`, and `EXPIRED`. Unknown status/type/ID values must not render as a pending action.
+
+## Final manual acceptance sequence
+
+1. With a user who has an existing workout plan and an enabled `COACH_WORKOUT_PLAN` entitlement, send a normal Shafeq request that clearly asks for an applicable workout. The response should be `AUTO`, include the workout widget, and include `data.action` only when the proposal is complete and supported.
+2. Use the explicit AI Workout Plan shortcut (`responseType = WORKOUT_PLAN`). The response should keep the workout payload at `data` root and include the optional nested `data.action`.
+3. Confirm one pending action. Verify the backend appends the proposed exercises to the matching weekdays, preserves existing exercises/sets and plan metadata, and returns the authoritative `workoutPlan`.
+4. Retry confirmation for the same action. Verify it does not append the exercises a second time.
+5. Create another pending action and dismiss it. Verify the workout plan remains unchanged and the action becomes `REJECTED`.
+6. Try an expired action. Verify it cannot mutate the workout plan and the client displays the expired state.
+7. Downgrade/revoke the user's workout-plan entitlement after creating a pending action but before confirming it. Confirmation must return `403` and must not modify the workout plan.
+8. Authenticate as a different user and attempt to read/confirm the first user's action. The action must remain inaccessible (`404`) and no plan may change.
+9. Repeat normal text chat and non-workout structured responses. They must not create workout actions.
+
+Run these checks against a non-production/test account and database. Do not test entitlement downgrade or append behavior on a real user's production plan.

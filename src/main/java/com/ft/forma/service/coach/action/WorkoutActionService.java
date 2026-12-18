@@ -10,6 +10,16 @@ import com.ft.forma.dto.CoachActionDtos.WorkoutActionExecutionResponse;
 import com.ft.forma.entity.coach.action.WorkoutAction;
 import com.ft.forma.entity.coach.action.WorkoutActionStatus;
 import com.ft.forma.entity.coach.action.WorkoutActionType;
+import com.ft.forma.entity.identity.Profile;
+import com.ft.forma.entity.identity.User;
+import com.ft.forma.entity.identity.enums.EquipmentEnum;
+import com.ft.forma.entity.subscription.FeatureAccess;
+import com.ft.forma.entity.subscription.PlanAiEntitlement;
+import com.ft.forma.logic.ExerciseCatalog;
+import com.ft.forma.logic.ExerciseCatalog.Ex;
+import com.ft.forma.repository.identity.ProfileRepository;
+import com.ft.forma.repository.identity.UserRepository;
+import com.ft.forma.service.PlanEntitlementService;
 import com.ft.forma.repository.coach.action.WorkoutActionRepository;
 import com.ft.forma.repository.workout.WorkoutPlanRepository;
 import com.ft.forma.service.WorkoutPlanService;
@@ -31,22 +41,33 @@ public class WorkoutActionService {
     private final WorkoutActionRepository repository;
     private final WorkoutPlanRepository workoutPlans;
     private final WorkoutPlanService workoutPlanService;
+    private final UserRepository users;
+    private final ProfileRepository profiles;
+    private final PlanEntitlementService planEntitlements;
     private final Duration pendingTtl;
 
     public WorkoutActionService(WorkoutActionRepository repository,
                                 WorkoutPlanRepository workoutPlans,
                                 WorkoutPlanService workoutPlanService,
+                                UserRepository users,
+                                ProfileRepository profiles,
+                                PlanEntitlementService planEntitlements,
                                 @Value("${coach.actions.pending-ttl-hours:24}") long ttlHours) {
         this.repository = repository;
         this.workoutPlans = workoutPlans;
         this.workoutPlanService = workoutPlanService;
+        this.users = users;
+        this.profiles = profiles;
+        this.planEntitlements = planEntitlements;
         this.pendingTtl = Duration.ofHours(Math.max(1, Math.min(168, ttlHours)));
     }
 
     /** Returns null when a display-only workout widget is not sufficiently specified for execution. */
     @Transactional
     public WorkoutActionData createPending(UUID authenticatedUserId, WorkoutPlanData proposal) {
-        if (!isExecutionReady(proposal) || !workoutPlans.existsByUser_Id(authenticatedUserId)) return null;
+        if (!isExecutionReady(proposal)
+                || !workoutPlans.existsByUser_Id(authenticatedUserId)
+                || !isCompatibleWithCurrentEquipment(authenticatedUserId, proposal)) return null;
         Instant now = Instant.now();
         String payload;
         try {
@@ -96,6 +117,16 @@ public class WorkoutActionService {
         if (!isExecutionReady(proposal)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "This workout proposal is no longer valid. Ask Shafeq to generate a new one.");
+        }
+
+        // Recheck the caller's current plan after locking the user row. A proposal created while
+        // PRO/MAX was active must not remain executable after a downgrade or entitlement change.
+        requireCurrentWorkoutEntitlement(authenticatedUserId);
+
+        // Equipment can change after a proposal is created. Revalidate immediately before writes.
+        if (!isCompatibleWithCurrentEquipment(authenticatedUserId, proposal)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This workout proposal contains exercises that are not supported by your current equipment.");
         }
 
         // The service appends to the existing plan; it never replaces existing workouts.
@@ -152,6 +183,46 @@ public class WorkoutActionService {
     private static WorkoutActionData toData(WorkoutAction action, WorkoutPlanData payload) {
         return new WorkoutActionData(action.getId(), action.getActionType().name(),
                 action.getStatus().name(), action.getCreatedAt(), action.getExpiresAt(), payload);
+    }
+
+    /**
+     * Locks the user row before reading the effective plan so a concurrent subscription lifecycle
+     * update cannot race the entitlement check and workout mutation. LIMITED remains allowed,
+     * matching CoachConversationService's existing feature-access convention.
+     */
+    private void requireCurrentWorkoutEntitlement(UUID userId) {
+        users.lockById(userId).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.UNAUTHORIZED, "Please log in again."));
+        User user = users.findById(userId).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.UNAUTHORIZED, "Please log in again."));
+        String planCode = user.getEffectivePlan().name();
+        PlanAiEntitlement entitlement = planEntitlements.findEffective(planCode).orElse(null);
+        FeatureAccess access = entitlement == null ? null : entitlement.getWorkoutPlanAccess();
+        if (access == null || !access.isAllowed()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Workout plan actions are not available on your current plan.");
+        }
+    }
+
+    /**
+     * Checks both the canonical exercise catalogue and the user's current equipment. When a
+     * profile is not yet present, use the same FULL_GYM fallback as WorkoutPlanService.alternatives.
+     */
+    private boolean isCompatibleWithCurrentEquipment(UUID userId, WorkoutPlanData plan) {
+        EquipmentEnum equipment = profiles.findByUser_Id(userId)
+                .map(Profile::getEquipment)
+                .orElse(EquipmentEnum.FULL_GYM);
+        if (equipment == null) equipment = EquipmentEnum.FULL_GYM;
+
+        for (WorkoutDayData day : plan.days()) {
+            for (WorkoutExerciseData exercise : day.exercises()) {
+                Ex catalogExercise = ExerciseCatalog.byName(exercise.name()).orElse(null);
+                if (catalogExercise == null || !ExerciseCatalog.available(catalogExercise, equipment)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /** Revalidate persisted proposal JSON at execution time; the database is not a trust boundary. */

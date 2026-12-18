@@ -39,6 +39,27 @@ public final class StructuredDtos {
             List<String> notes
     ) implements CoachData {}
 
+    /**
+     * Explicit WORKOUT_PLAN response with server-created action metadata. The workout fields stay
+     * at the root so existing Flutter plan parsing remains compatible; the action is optional and
+     * is never accepted from raw model output.
+     */
+    public record ActionableWorkoutPlanData(
+            String title,
+            String goal,
+            List<WorkoutDayData> days,
+            List<String> notes,
+            WorkoutActionData action
+    ) implements CoachData {
+        public ActionableWorkoutPlanData(WorkoutPlanData plan, WorkoutActionData action) {
+            this(plan.title(), plan.goal(), plan.days(), plan.notes(), action);
+        }
+
+        public WorkoutPlanData planData() {
+            return new WorkoutPlanData(title, goal, days, notes);
+        }
+    }
+
     /** One training day. name is free text such as "Day 1 - Push". */
     public record WorkoutDayData(
             String name,
