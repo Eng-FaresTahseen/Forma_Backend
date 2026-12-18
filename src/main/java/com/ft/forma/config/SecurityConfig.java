@@ -6,8 +6,13 @@ import com.ft.forma.security.UserRoleResolver;
 import com.ft.forma.security.UserVerificationResolver;
 import com.ft.forma.service.JwtService;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -25,6 +30,8 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
 
 @Configuration
 public class SecurityConfig {
@@ -34,7 +41,8 @@ public class SecurityConfig {
             HttpSecurity http,
             JwtService jwtService,
             UserRoleResolver roleResolver,
-            UserVerificationResolver verificationResolver
+            UserVerificationResolver verificationResolver,
+            CorsConfigurationSource corsConfigurationSource
     ) throws Exception {
 
         JwtAuthenticationFilter jwtFilter =
@@ -45,6 +53,8 @@ public class SecurityConfig {
         RateLimitFilter rateLimitFilter = new RateLimitFilter();
 
         http
+                // Handle browser preflight requests before JWT authentication.
+                .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .csrf(csrf -> csrf.disable())
 
                 .formLogin(form -> form.disable())
@@ -105,6 +115,34 @@ public class SecurityConfig {
                 );
 
         return http.build();
+    }
+
+    /**
+     * Central CORS policy for browser clients such as the Angular dashboard.
+     * CORS_ALLOWED_ORIGINS is a comma-separated list of exact origins (scheme + host + optional port),
+     * without paths or trailing slashes. Credentials default to false because the API uses bearer JWTs.
+     */
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource(
+            @Value("${app.cors.allowed-origins:}") String allowedOrigins,
+            @Value("${app.cors.allow-credentials:false}") boolean allowCredentials
+    ) {
+        List<String> origins = Arrays.stream(allowedOrigins.split(","))
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .distinct()
+                .toList();
+
+        CorsConfiguration configuration = new CorsConfiguration();
+        configuration.setAllowedOrigins(origins);
+        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        configuration.setAllowedHeaders(List.of("*"));
+        configuration.setAllowCredentials(allowCredentials);
+        configuration.setMaxAge(3600L);
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", configuration);
+        return source;
     }
 
     /**
