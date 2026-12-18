@@ -28,10 +28,11 @@ working from the database.
 | Method + path | Who | Purpose |
 |---|---|---|
 | `POST /api/admin/app-updates/sync` | ADMIN only (`/api/admin/**`; service re-checks the DB role) | fetch + store the latest published release |
-| `GET /api/app-updates/check?platform=ANDROID&currentVersionCode=12` | any signed-in user | is an update available / mandatory |
-| `GET /api/app-updates/download?platform=ANDROID&currentVersionCode=12` | any signed-in user | 302 to the verified GitHub APK |
+| `GET /api/app-updates/check?platform=ANDROID&currentVersionCode=12` | public | is an update available / mandatory |
+| `GET /api/app-updates/download?platform=ANDROID&currentVersionCode=12` | public | 302 to the verified GitHub APK |
 
-No token: 401. USER token on the admin route: 403. Rate limit (per instance): sync 5/minute per admin.
+The website can read release metadata and download the APK without an account. Publishing a release remains an ADMIN-only
+operation; the sync route is not public. USER token on the admin route: 403. Rate limit (per instance): sync 5/minute per admin.
 
 ## Sync - `POST /api/admin/app-updates/sync`
 

@@ -89,7 +89,9 @@ public class SecurityConfig {
                         ).permitAll()
                         .requestMatchers(
                                 HttpMethod.GET,
-                                "/"
+                                "/",
+                                "/api/app-updates/check",
+                                "/api/app-updates/download"
                         ).permitAll()
 
                         .anyRequest().authenticated()

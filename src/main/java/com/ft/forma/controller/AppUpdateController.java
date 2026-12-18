@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
 
-/** Any signed-in user (anyRequest().authenticated()). The redirect target is never taken from the request. */
+/** Public read-only release endpoints. The redirect target is never taken from the request. */
 @RestController
 @RequestMapping("/api/app-updates")
 public class AppUpdateController {
