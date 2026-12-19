@@ -3,6 +3,7 @@ package com.ft.forma.repository.workout;
 import com.ft.forma.entity.workout.WorkoutExercise;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -29,5 +30,14 @@ public interface WorkoutExerciseRepository
             order by e.workoutDay.dayNumber asc, e.exerciseOrder asc
             """)
     List<WorkoutExercise> findAllInPlan(@Param("planId") UUID planId);
+
+    /** Bulk delete of every exercise in a plan (run after its sets are gone). */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            delete from WorkoutExercise e
+            where e.workoutDay.id in (
+                select d.id from WorkoutDay d where d.workoutPlan.id = :planId)
+            """)
+    int deleteAllInPlan(@Param("planId") UUID planId);
 
 }

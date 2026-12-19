@@ -3,6 +3,7 @@ package com.ft.forma.repository.workout;
 import com.ft.forma.entity.workout.WorkoutSet;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -23,5 +24,15 @@ public interface WorkoutSetRepository
             order by s.setNumber asc
             """)
     List<Object[]> findAllInPlan(@Param("planId") UUID planId);
+
+    /** Bulk delete of every set in a plan (first step of replacing the plan). */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            delete from WorkoutSet s
+            where s.workoutExercise.id in (
+                select e.id from WorkoutExercise e
+                where e.workoutDay.workoutPlan.id = :planId)
+            """)
+    int deleteAllInPlan(@Param("planId") UUID planId);
 
 }
