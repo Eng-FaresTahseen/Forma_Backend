@@ -91,17 +91,30 @@ public class WorkoutPlanService {
 
     // ---- onboarding --------------------------------------------------------
 
-    /** Replaces the user's plan with a generated one (onboarding may be repeated). */
+    /**
+     * Replaces the user's plan with a generated one (onboarding may be repeated).
+     *
+     * The plan row is kept and its days, exercises and sets are removed with
+     * three explicit bulk deletes in foreign-key order (sets, exercises, days).
+     * This replaces "delete the plan and let JPA cascade through three levels
+     * of lazy collections", the one step that only runs on a repeat, and it
+     * cannot hit a unique-key clash because every old row is gone (flushed)
+     * before the first new row is inserted.
+     */
     @Transactional
     public PlanDto replaceWithGenerated(User user, GPlan generated) {
-        planRepository.findByUser_Id(user.getId()).ifPresent(old -> {
-            planRepository.delete(old);
-            planRepository.flush(); // delete BEFORE inserting (unique user_id)
-        });
-
-        WorkoutPlan plan = planRepository.save(
-                new WorkoutPlan(user, generated.name(), "Generated for you at onboarding")
-        );
+        final String description = "Generated for you at onboarding";
+        WorkoutPlan plan = planRepository.findByUser_Id(user.getId()).orElse(null);
+        if (plan == null) {
+            plan = planRepository.save(new WorkoutPlan(user, generated.name(), description));
+        } else {
+            UUID planId = plan.getId();
+            setRepository.deleteAllInPlan(planId);
+            exerciseRepository.deleteAllInPlan(planId);
+            dayRepository.deleteAllInPlan(planId);
+            plan.rename(generated.name(), description);
+            planRepository.saveAndFlush(plan);
+        }
 
         for (GDay d : generated.days()) {
             WorkoutDay day = dayRepository.save(new WorkoutDay(plan, d.name(), d.dayNumber()));
