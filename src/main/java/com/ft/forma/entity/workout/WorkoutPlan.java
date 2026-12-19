@@ -45,6 +45,12 @@ public class WorkoutPlan {
         this.description = description;
     }
 
+    /** Renames the plan in place (a recalculation keeps the same plan row). */
+    public void rename(String name, String description) {
+        this.name = name;
+        this.description = description;
+    }
+
     public void addWorkoutDay(WorkoutDay day) {
         workoutDays.add(day);
         day.setWorkoutPlan(this);
